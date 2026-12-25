@@ -67,6 +67,33 @@ final class NavigationUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Quit WindowServer"].exists)
     }
 
+    /// Overview cards lead to their tab. Clutter compares fixture files and never lets the last copy be picked.
+    func testOverviewAndClutter() throws {
+        app.terminate()
+        for name in ["Downloads/copy.bin", "Documents/copy.bin"] {
+            let url = fixture.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 9, count: 12 << 20).write(to: url)
+        }
+        // Dry run: nothing may reach the real Trash.
+        app.launchArguments += ["-rulesHome", fixture.path, "-dryRun", "YES"]
+        app.launch()
+        app.descendants(matching: .any)["tab-overview"].firstMatch.click()
+        app.descendants(matching: .any)["open-clutter"].firstMatch.click()
+        app.radioButtons["Duplicates"].click()
+        app.buttons["find-duplicates"].click()
+        let select = app.buttons["Select copy.bin"]
+        XCTAssertTrue(select.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["clutter-trash"].isEnabled)
+        select.click()
+        XCTAssertEqual((app.staticTexts["clutter-selected"].value as? String)?.hasPrefix("1 selected"), true)
+        app.buttons["clutter-trash"].click()
+        app.sheets.buttons["Move to Trash"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["clean-message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.path + "/Downloads/copy.bin"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.path + "/Documents/copy.bin"))
+    }
+
     func testBreadcrumbAndBack() {
         row("big").click()
         XCTAssertTrue(crumb("big").waitForExistence(timeout: 5))

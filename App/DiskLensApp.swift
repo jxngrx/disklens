@@ -84,6 +84,8 @@ struct ContentView: View {
                     .padding(.horizontal, 16).padding(.bottom, 10)
                 }
                 .navigationTitle("Files")
+            case .overview: OverviewView(model: model).navigationTitle("Overview")
+            case .clutter: ClutterView(model: model).navigationTitle("Clutter")
             case .apps: AppsView(model: model).navigationTitle("Apps")
             case .developer: DeveloperView(model: model).navigationTitle("Developer")
             case .projects: ProjectsView(model: model).navigationTitle("Projects")

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		6E7AE00376CAAF8BB448243F /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8375BF176ABA6AA32340C968 /* OverviewView.swift */; };
+		A9552BF085F2488252803EC7 /* ClutterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32AB7FCE4688D4DB8C576EC /* ClutterView.swift */; };
 		C39E2F507DB16A14C3E5F709 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28D1E4F6CA05903B2D4E6F8 /* ActivityView.swift */; };
 		0E9568C8DED034B23470DB51 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 7A616E5AE40064A2FE9DC68C /* Sparkle */; };
 		33D5323C9B17F601862E1160 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC371F0C76FF052F1A3CD0C /* AppModel.swift */; };
@@ -37,6 +39,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		8375BF176ABA6AA32340C968 /* OverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
+		F32AB7FCE4688D4DB8C576EC /* ClutterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClutterView.swift; sourceTree = "<group>"; };
 		B28D1E4F6CA05903B2D4E6F8 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		0DC371F0C76FF052F1A3CD0C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		1B1645AE6E30FDD9A8026A82 /* ProViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProViews.swift; sourceTree = "<group>"; };
@@ -116,6 +120,8 @@
 				288C4A178BED1BFC0D9C5CB5 /* Info.plist */,
 				8F4C45B8D07B76BCEFC21C94 /* Apps */,
 				A17C0D3E5B6948F2A1C3D5E7 /* Activity */,
+				C099A767A1C65C2F0B60F117 /* Overview */,
+				D8CE58555164FDE950C83FD0 /* Clutter */,
 				687D8A99F05EFEBBFE2DDDC4 /* Clean */,
 				3D860C741087ABBA8D623DDD /* Navigation */,
 				FEB5E8BA0AF29D5653C38DA2 /* Treemap */,
@@ -130,6 +136,22 @@
 				688423D5D3DD9BD3211DBA24 /* DiskLensUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D8CE58555164FDE950C83FD0 /* Clutter */ = {
+			isa = PBXGroup;
+			children = (
+				F32AB7FCE4688D4DB8C576EC /* ClutterView.swift */,
+			);
+			path = Clutter;
+			sourceTree = "<group>";
+		};
+		C099A767A1C65C2F0B60F117 /* Overview */ = {
+			isa = PBXGroup;
+			children = (
+				8375BF176ABA6AA32340C968 /* OverviewView.swift */,
+			);
+			path = Overview;
 			sourceTree = "<group>";
 		};
 		A17C0D3E5B6948F2A1C3D5E7 /* Activity */ = {
@@ -289,6 +311,8 @@
 				91138521CDE4DAA89DBD6866 /* NavigationViews.swift in Sources */,
 				7427063B332DCCC468783FA1 /* PathTree.swift in Sources */,
 				C39E2F507DB16A14C3E5F709 /* ActivityView.swift in Sources */,
+				6E7AE00376CAAF8BB448243F /* OverviewView.swift in Sources */,
+				A9552BF085F2488252803EC7 /* ClutterView.swift in Sources */,
 				664AA54D82893EC5EECDB987 /* ProViews.swift in Sources */,
 				65FAB5F57E4256D92A074E51 /* TreemapView.swift in Sources */,
 			);

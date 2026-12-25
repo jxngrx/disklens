@@ -76,6 +76,10 @@ Only folders that match a rule can be cleaned. Each rule has a label:
 
 Every rule is in [`rules.json`](Packages/DiskLensCore/Sources/DiskLensCore/Rules/rules.json). Is one missing? [Suggest it](https://github.com/jxngrx/disklens/issues/new?template=cleanup_rule.yml) or [add it yourself](CONTRIBUTING.md#add-a-cleanup-rule).
 
+**Clutter tab:** finds files left by apps you already removed, identical copies, and old installers. These go to the Trash, so you can put them back, and one copy of each file always stays.
+
+**Off limits:** the uninstaller and the Clutter tab never touch keychains, SSH keys, Mail, Messages, photo libraries, crypto wallets or device backups.
+
 **Also in the app:** an uninstaller that removes an app with the files it leaves behind, a project list that shows when you last worked on each one, a chart of disk use over time, free space in the menu bar, and light and dark themes.
 
 ## Install
