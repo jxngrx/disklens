@@ -1,0 +1,30 @@
+name: Report a bug
+description: Something is broken or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. Screenshots help, but check them for private folder names.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: "1. Open the Files tab\n2. ..."
+    validations: { required: true }
+  - type: input
+    id: app
+    attributes: { label: DiskLens version, placeholder: "0.2.1" }
+    validations: { required: true }
+  - type: input
+    id: macos
+    attributes: { label: macOS version and Mac, placeholder: "macOS 15.2, M2 MacBook Air" }
+    validations: { required: true }
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: If the app crashed, paste the newest DiskLens report from ~/Library/Logs/DiagnosticReports.
+      render: text
