@@ -109,7 +109,7 @@ xcodegen generate                       # brew install xcodegen
 ## Releasing
 
 Pushing a `v*` tag publishes a public, signed release and appcast (`release.yml`).
-Never tag or push without being asked. Setup is in `README.md`.
+Never tag or push without being asked. The secrets it needs are listed at the top of `release.yml`.
 
 ## Known drift
 

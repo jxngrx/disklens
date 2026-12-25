@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-3B1F2B" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Mac-Apple%20silicon%20%26%20Intel-3B1F2B" alt="Apple silicon and Intel">
   <img src="https://img.shields.io/badge/Swift-6-F05138" alt="Swift 6">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803D" alt="MIT license"></a>
 </p>
 
 <p align="center">
@@ -116,22 +117,15 @@ swift run disklens --help
 
 </details>
 
-<details>
-<summary>Releasing (maintainers)</summary>
-
-Pushing a tag such as `v0.1.1` builds, signs and notarizes a DMG, publishes it to Releases and updates the Sparkle appcast.
-
-1. Add repo secrets: `DEVID_P12` (base64 Developer ID Application .p12), `DEVID_P12_PASSWORD`, `SPARKLE_PRIVATE_KEY`, and for notarization `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`.
-2. Set Settings → Pages → Source to **GitHub Actions**.
-3. `git tag v0.1.1 && git push origin v0.1.1`
-
-</details>
-
 ## Contributing
 
 A good first contribution is a cleanup rule for a tool you use: one entry in a JSON file and a small test. [CONTRIBUTING.md](CONTRIBUTING.md) walks you through it.
 
 Found a bug? [Open an issue](https://github.com/jxngrx/disklens/issues/new/choose). If DiskLens helped you, a star helps other people find it.
+
+## License
+
+[MIT](LICENSE)
 
 ---
 
