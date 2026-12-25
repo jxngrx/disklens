@@ -1,0 +1,21 @@
+name: Suggest a cleanup rule
+description: A folder DiskLens should know how to clean
+labels: [enhancement]
+body:
+  - type: input
+    id: tool
+    attributes: { label: "Which tool makes it?", placeholder: Go }
+    validations: { required: true }
+  - type: input
+    id: path
+    attributes: { label: "Where is the folder?", placeholder: "~/go/pkg/mod" }
+    validations: { required: true }
+  - type: textarea
+    id: back
+    attributes:
+      label: How does it come back after you delete it?
+      description: Tell us if anything in it could be lost for good.
+    validations: { required: true }
+  - type: input
+    id: command
+    attributes: { label: "Does the tool have its own clean command?", placeholder: go clean -modcache }

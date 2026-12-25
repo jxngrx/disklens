@@ -1,62 +1,111 @@
-<h1 align="center">DiskLens</h1>
-<p align="center"><b>See where your disk went. Clear developer junk. Find what eats your memory.</b></p>
 <p align="center">
-  <a href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download for macOS</a> ·
-  <a href="https://disklens.jxngrx.com">Website</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="https://disklens.jxngrx.com">
+    <picture>
+      <source srcset="docs/images/banner-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="docs/images/banner-light.png" alt="DiskLens: see your disk, clear the junk. A disk map and developer junk cleaner for macOS.">
+    </picture>
+  </a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/jxngrx/disklens/releases/latest"><img src="https://img.shields.io/github/v/release/jxngrx/disklens?color=B81E68&label=release" alt="Latest release"></a>
+  <a href="https://github.com/jxngrx/disklens/actions/workflows/ci.yml"><img src="https://github.com/jxngrx/disklens/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-3B1F2B" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Mac-Apple%20silicon%20%26%20Intel-3B1F2B" alt="Apple silicon and Intel">
+  <img src="https://img.shields.io/badge/Swift-6-F05138" alt="Swift 6">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803D" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg"><b>Download for macOS</b></a> ·
+  <a href="https://disklens.jxngrx.com">Website</a> ·
+  <a href="#what-it-cleans">What it cleans</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+Your Mac says the disk is full, and you have no idea why. Usually it is old Xcode builds, forgotten simulators and a `node_modules` folder in every project you ever cloned.
+
+DiskLens is a native macOS app that draws your whole disk as a map, points out the developer junk, and clears it once you say so.
+
+## See where the space went
+
+Every folder is a box, sized by what it takes up. Click to go in, or press Space on a file to preview it.
 
 <picture>
   <source srcset="site/img/map-dark.webp" media="(prefers-color-scheme: dark)">
-  <img src="site/img/map-light.webp" alt="DiskLens treemap">
+  <img src="site/img/map-light.webp" alt="DiskLens treemap with each folder drawn as a box, and .npm marked Rebuildable">
 </picture>
 
-DiskLens is a native macOS app that maps your whole disk as a zoomable treemap, then clears the junk developers collect: Xcode DerivedData, simulators, `node_modules`, Gradle, Pods, Cargo targets, Docker and more. It also shows the apps and processes using the most memory and CPU.
+A 1.8 M-file scan takes about 12 s. Later launches open from a saved index.
 
-> **Cleaning is permanent.** DiskLens shows exactly what it will delete and asks first, but there is no undo.
+## Know what you are deleting
 
-## Features
+You see the folder, its size and how it comes back. Nothing runs until you click.
 
-- **Fast treemap.** First boxes in under a second. A 1.8 M-file scan takes about 12 s, and later launches open from a saved index.
-- **Quick preview.** Click a file or press Space to see videos, photos and documents in Quick Look.
-- **Memory & CPU.** The heaviest apps and processes, live, with helpers counted under their app. Quit or force quit from the list.
-- **Careful cleaning.** Only folders that match a rule can be cleaned. Each is labelled Safe, Rebuildable or Caution, and nothing runs until you confirm.
-- **Built for developers.** Per-ecosystem cleanup rules, simulators and Android kits, Docker, and projects with "last worked on".
-- **App uninstaller.** Removes an app with the caches and support files it leaves behind. macOS may ask for an administrator password.
-- **Growth chart and menu bar** readout of your free space.
-- **Light and dark themes** that follow the system.
-- **Auto-updates** through Sparkle.
+<p align="center"><img src="docs/images/clean.png" width="760" alt="Confirmation sheet for a 5.03 GB node_modules folder, labelled Rebuildable, with a warning that it is deleted permanently"></p>
 
-| See it before it goes | Find what is slowing you down |
-| --- | --- |
-| ![Clean confirmation sheet](site/img/clean-light.webp) | ![Memory and CPU tab](site/img/activity-light.webp) |
+> [!WARNING]
+> **Cleaning is permanent.** It frees the space right away and there is no undo.
+
+## Find what is slowing you down
+
+The heaviest apps and processes, live, with helpers counted under their app. Quit them from the list.
+
+<picture>
+  <source srcset="site/img/activity-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="site/img/activity-light.webp" alt="Memory and CPU tab listing the heaviest apps, each with a Quit button">
+</picture>
+
+<sub>Screenshots use example data.</sub>
+
+## What it cleans
+
+Only folders that match a rule can be cleaned. Each rule has a label:
+
+- **Safe**: old or temporary files. Tools make new ones when needed.
+- **Rebuildable**: comes back with a download or a build.
+- **Caution**: may hold something you want. Look before you click.
+
+| | Safe | Rebuildable | Caution |
+| --- | --- | --- | --- |
+| **Apple** | DerivedData, old iOS DeviceSupport | CocoaPods cache, `Pods` | Xcode Archives |
+| **Android** | | Gradle caches, `build`, `.cxx` | Emulators, system images, NDKs |
+| **Web and React Native** | Metro cache | npm, Yarn and pnpm caches, `node_modules`, `.next`, `dist` | |
+| **Rust and Dart** | | `target`, `.dart_tool` | |
+| **Tools and system** | Homebrew cache, app logs | App caches, `~/.cache` | Docker VM disk |
+
+Every rule is in [`rules.json`](Packages/DiskLensCore/Sources/DiskLensCore/Rules/rules.json). Is one missing? [Suggest it](https://github.com/jxngrx/disklens/issues/new?template=cleanup_rule.yml) or [add it yourself](CONTRIBUTING.md#add-a-cleanup-rule).
+
+**Also in the app:** an uninstaller that removes an app with the files it leaves behind, a project list that shows when you last worked on each one, a chart of disk use over time, free space in the menu bar, and light and dark themes.
 
 ## Install
 
 1. Download [`DiskLens.dmg`](https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg) and drag the app to Applications.
-2. To size protected folders, add DiskLens under **System Settings → Privacy & Security → Full Disk Access**, then relaunch. The app links you there when a clean fails for permission.
+2. To size protected folders, add DiskLens under **System Settings → Privacy & Security → Full Disk Access**, then relaunch.
 
-DiskLens checks for updates once a day and asks before installing one. To check now, choose **DiskLens → Check for Updates…**.
-
-Requires macOS 14 or later.
+Requires macOS 14 or later. DiskLens checks for updates once a day and asks before installing one.
 
 ## Build from source
 
+You need Xcode 16 or later.
+
 ```sh
+git clone https://github.com/jxngrx/disklens.git && cd disklens
 brew install xcodegen
 xcodegen generate
 xcodebuild -project DiskLens.xcodeproj -scheme DiskLens build
 ```
 
-Core library and CLI:
+The core library and command-line tool need no Xcode project:
 
 ```sh
 cd Packages/DiskLensCore
-swift build && swift test
+swift test
 swift run disklens --help
 ```
 
-## Project layout
+<details>
+<summary>Project layout</summary>
 
 | Path | What it holds |
 | --- | --- |
@@ -64,19 +113,19 @@ swift run disklens --help
 | `Packages/DiskLensCore/` | Scanner, cleanup rules, process list, live index, `disklens` CLI |
 | `UITests/` | XCUITest navigation and clean flow |
 | `site/` | Landing page and Sparkle appcast |
-| `SPEC.md`, `plansetup.md` | Product spec and build log |
+| `SPEC.md`, `plansetup.md` | Original product spec and build log |
 
-## Releasing
-
-Pushing a tag such as `v0.1.1` builds, signs and notarizes a DMG, publishes it to Releases and updates the Sparkle appcast.
-
-1. Add repo secrets: `DEVID_P12` (base64 Developer ID Application .p12), `DEVID_P12_PASSWORD`, `SPARKLE_PRIVATE_KEY`, and for notarization `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`.
-2. Set Settings → Pages → Source to **GitHub Actions**.
-3. `git tag v0.1.1 && git push origin v0.1.1`
+</details>
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+A good first contribution is a cleanup rule for a tool you use: one entry in a JSON file and a small test. [CONTRIBUTING.md](CONTRIBUTING.md) walks you through it.
+
+Found a bug? [Open an issue](https://github.com/jxngrx/disklens/issues/new/choose). If DiskLens helped you, a star helps other people find it.
+
+## License
+
+[MIT](LICENSE)
 
 ---
 
