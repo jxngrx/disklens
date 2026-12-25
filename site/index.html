@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DiskLens – see where your disk went</title>
-<meta name="description" content="DiskLens maps your whole Mac as a zoomable treemap clears Xcode, node_modules, Docker and mobile-dev junk, and shows which apps are eating your memory and CPU.">
+<meta name="description" content="DiskLens maps your whole Mac as a treemap, clears Xcode, node_modules, Docker and mobile-dev junk, and shows which apps are eating your memory and CPU.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFF7F8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0A0A14" media="(prefers-color-scheme: dark)">
@@ -14,99 +14,192 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23B81E68' stroke-width='3'/%3E%3Cpath d='M21 21l7 7' stroke='%23B81E68' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="lens" viewBox="0 0 32 32"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M21 21l7 7" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"/></symbol>
+  <symbol id="cursor" viewBox="0 0 24 24"><path d="M4 3l16 7-7 2.6L10 20z" fill="currentColor" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
 
-<nav class="nav">
-  <a class="brand" href="#top" aria-label="DiskLens">
-    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M21 21l7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
-    DiskLens
-  </a>
-  <div class="nav-links">
-    <a href="#tour">Tour</a>
-    <a href="#features">Features</a>
-    <a href="#safe">Safety</a>
-    <a href="https://github.com/jxngrx/disklens">GitHub</a>
-    <a class="pill" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download</a>
+<header class="top" id="nav">
+  <a class="brand" href="#top"><svg width="30" height="30" aria-hidden="true"><use href="#lens"/></svg>DiskLens</a>
+  <nav class="links" id="links" aria-label="Main">
+    <a href="#map">Map</a><a href="#clean">Clean</a><a href="#watch">Watch</a><a href="#features">Features</a><a href="#safe">Safety</a>
+  </nav>
+  <div class="actions">
+    <a class="plain" href="https://github.com/jxngrx/disklens">GitHub</a>
+    <button class="round menu" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
+    <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download</a>
   </div>
-</nav>
-
-<header class="hero" id="top">
-  <div class="field" id="field" aria-hidden="true">
-    <div class="layer base" id="baseLayer"></div>
-    <div class="layer lit" id="litLayer"></div>
-    <div class="lens" id="lens"><span></span></div>
-  </div>
-  <div class="hero-copy">
-    <h1>See where<br>your disk <em>went.</em></h1>
-    <p>A treemap of your whole Mac, built for developers. Find the 40&nbsp;GB of DerivedData, clear it, and see which app is eating your memory.</p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download for macOS</a>
-      <span class="meta">macOS 14+ · light and dark · updates itself</span>
-    </div>
-  </div>
-  <div class="hint" id="hint">Move the lens</div>
 </header>
 
-<section class="tour" id="tour">
-  <div class="sticky">
-    <div class="stage">
-      <div class="win" id="win">
-        <picture class="shot on" data-i="0"><source srcset="img/map-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/map-light.webp" width="1600" height="1004" alt="DiskLens treemap: every folder is a box sized by the space it takes"></picture>
-        <picture class="shot" data-i="1"><source srcset="img/clean-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/clean-light.webp" width="1600" height="1004" alt="Clean sheet naming the folder, its size, and that it is deleted permanently"></picture>
-        <picture class="shot" data-i="2"><source srcset="img/activity-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/activity-light.webp" width="1600" height="1004" alt="Memory and CPU tab listing the heaviest apps and processes with a Quit button"></picture>
-        <picture class="shot" data-i="3"><source srcset="img/growth-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/growth-light.webp" width="1600" height="1004" alt="Growth chart of used and free disk space"></picture>
-      </div>
+<main id="top">
+
+<section class="hero">
+  <h1>See your disk. Clear the junk. Get on with it.</h1>
+  <div class="cta">
+    <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download for macOS</a>
+    <a class="btn white" href="#map">See how it works</a>
+  </div>
+  <div class="deck" id="deck" aria-hidden="true">
+    <div class="card c-map"><div class="mini" data-treemap></div><p class="tag">38 GB of DerivedData</p></div>
+    <div class="card c-clean">
+      <div class="sheet"><b>node_modules</b><small>Rebuildable</small><span class="bar"><i></i></span><em>Clean 24 GB</em></div>
+      <svg class="cur"><use href="#cursor"/></svg>
+      <p class="tag">Ready to clear</p>
     </div>
-    <ol class="steps" id="steps">
-      <li class="on" data-i="0"><h2>Everything, in one map.</h2><p>Every folder is a box sized by the space it really takes. Click to go in, and click a file to preview it.</p></li>
-      <li data-i="1"><h2>See it before it goes.</h2><p>Each cleanup names the exact folder, its size and how it comes back. Nothing runs until you confirm.</p></li>
-      <li data-i="2"><h2>Find what is slowing you down.</h2><p>The heaviest apps and processes, live. Helpers are counted under their app, and each <code>node</code> shows its folder. Quit any of them from here.</p></li>
-      <li data-i="3"><h2>Watch it fill up.</h2><p>A chart of used and free space over time, so the next full disk is not a surprise.</p></li>
-    </ol>
-    <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
+    <div class="card c-mem"><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="tag">What is using your memory</p></div>
+    <div class="story"><i></i><i></i><i></i></div>
   </div>
 </section>
 
-<section class="facts" id="features">
-  <h2>What else it does.</h2>
-  <dl>
-    <div><dt>Quick preview.</dt><dd>Press Space on a video, photo or document to see it in Quick Look before you decide.</dd></div>
-    <div><dt>Projects.</dt><dd>Lists each repo with what its build folders cost and when you last worked on it.</dd></div>
-    <div><dt>Whole apps, gone.</dt><dd>Uninstall an app together with the caches and support files it leaves behind.</dd></div>
-    <div><dt>Mobile kits.</dt><dd>Finds simulator runtimes, Android emulators, system images and NDKs, and marks the ones in use.</dd></div>
-    <div><dt>Knows dev junk.</dt><dd>DerivedData, node_modules, Gradle, Pods, Cargo, Docker and more, each with its own rule.</dd></div>
-    <div><dt>In the menu bar.</dt><dd>Your free space, always in sight.</dd></div>
-  </dl>
+<section class="say" data-p="view">
+  <h2 id="say">The disk map for people who build things. Find what filled your Mac, clear what can be rebuilt, and see which app is slowing you down.</h2>
 </section>
 
-<section class="facts" id="safe">
-  <h2>Careful by default.</h2>
-  <dl>
-    <div><dt>Cleaning is permanent.</dt><dd>It frees space right away and cannot be undone, so DiskLens says so on every item and waits for your click.</dd></div>
-    <div><dt>Only known junk.</dt><dd>Clean works only on folders that match a rule, checked again right before deleting. Your source files never match.</dd></div>
-    <div><dt>Clear labels.</dt><dd>Safe, Rebuildable or Caution, with a note on what brings each one back.</dd></div>
-    <div><dt>No password to clean.</dt><dd>macOS may ask for one only when you uninstall an app that needs an administrator.</dd></div>
-  </dl>
+<section class="kinds" aria-labelledby="kinds-h">
+  <h2 id="kinds-h" class="lead">Knows the folders that developers fill up.</h2>
+  <div class="marquee"><ul id="kinds">
+    <li style="--c:var(--apple)"><i></i><span><b>DerivedData</b><small>Xcode</small></span></li>
+    <li style="--c:var(--node)"><i></i><span><b>node_modules</b><small>Node</small></span></li>
+    <li style="--c:var(--android)"><i></i><span><b>Gradle caches</b><small>Android</small></span></li>
+    <li style="--c:var(--other)"><i></i><span><b>Docker disk</b><small>Containers</small></span></li>
+    <li style="--c:var(--apple)"><i></i><span><b>CocoaPods</b><small>iOS</small></span></li>
+    <li style="--c:var(--rust)"><i></i><span><b>target</b><small>Rust</small></span></li>
+    <li style="--c:var(--android)"><i></i><span><b>Emulators</b><small>Android</small></span></li>
+    <li style="--c:var(--other)"><i></i><span><b>Homebrew</b><small>Caches</small></span></li>
+    <li style="--c:var(--node)"><i></i><span><b>npm, Yarn, pnpm</b><small>Node</small></span></li>
+    <li style="--c:var(--system)"><i></i><span><b>App caches</b><small>System</small></span></li>
+  </ul></div>
 </section>
 
-<section class="end">
-  <h2>Find the weight.</h2>
-  <a class="btn big" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download DiskLens</a>
-  <p class="meta">To size protected folders, add DiskLens under System Settings → Privacy &amp; Security → Full Disk Access, then relaunch.</p>
+<div id="chapters">
+
+<section class="pin city-pin" id="map" data-p="pin" data-chapter>
+  <div class="hold">
+    <div class="panel butter"></div>
+    <div class="city-copy"><p class="kicker">Map</p><h2>Every folder, sized by the space it takes.</h2></div>
+    <div class="scene" aria-hidden="true"><div class="city" id="city"></div></div>
+    <p class="note">Example disk</p>
+  </div>
 </section>
 
-<footer>
-  <span>Built by <a href="https://jxngrx.com">jxngrx</a></span>
-  <span class="social">
-    <a href="https://x.com/jxngrx" rel="me">X</a>
-    <a href="https://github.com/jxngrx" rel="me">GitHub</a>
-    <a href="https://jxngrx.com" rel="me">Portfolio</a>
-    <a href="https://github.com/jxngrx/disklens/releases">Releases</a>
-  </span>
-</footer>
+<section class="split" data-p="view">
+  <div class="frame pink tilt"><picture><source srcset="img/map-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/map-light.webp" width="1600" height="1004" loading="lazy" alt="DiskLens treemap with each folder drawn as a box"></picture></div>
+  <div class="copy rise"><h3>Click a box to go in. Press Space on a file to preview it before you decide.</h3></div>
+</section>
+
+<section class="ask" id="clean" data-chapter>
+  <div class="pill-xl" aria-hidden="true"><span id="ask"></span><svg><use href="#lens"/></svg></div>
+</section>
+
+<section class="split flip" data-p="view">
+  <div class="copy rise"><h3>Each cleanup names the folder, its size and how it comes back. Nothing runs until you click.</h3></div>
+  <div class="frame sky play" aria-hidden="true">
+    <div class="job">
+      <div class="row"><b>DerivedData</b><small class="ok">Safe</small><span>38 GB</span></div>
+      <div class="row"><b>node_modules</b><small>Rebuildable</small><span>24 GB</span></div>
+      <div class="row"><b>.gradle</b><small>Rebuildable</small><span>11 GB</span></div>
+      <div class="go"><i></i><em>Clean 73 GB</em><em>73 GB freed</em></div>
+    </div>
+    <svg class="cur"><use href="#cursor"/></svg>
+  </div>
+</section>
+
+<section class="pin fold-pin" data-p="pin">
+  <div class="hold">
+    <div class="folder" id="folder" aria-hidden="true"><div class="back"></div><div class="flap"><svg><use href="#lens"/></svg></div></div>
+    <div class="fold-copy"><p class="count"><span id="count">0</span> GB</p><h3>All the junk, found in one pass.</h3></div>
+    <p class="note">Example disk</p>
+  </div>
+</section>
+
+<section class="split" id="watch" data-chapter data-p="view">
+  <div class="frame mint tilt"><picture><source srcset="img/activity-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/activity-light.webp" width="1600" height="1004" loading="lazy" alt="Memory and CPU tab listing the heaviest apps with a Quit button"></picture></div>
+  <div class="copy rise"><p class="kicker">Watch</p><h3>See the heaviest apps, live. Helpers count under their app, and you can quit any of them here.</h3></div>
+</section>
+
+<section class="grow" data-p="view">
+  <div class="frame butter chart">
+    <svg viewBox="0 0 1000 420" role="img" aria-label="Example chart of used disk space rising, then dropping after a cleanup">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+      <path class="area" d="M0 330C120 310 180 290 280 250S430 200 520 130 640 70 690 64C730 60 735 290 780 300S900 285 1000 262V420H0z" fill="url(#g)"/>
+      <path class="line" pathLength="1" d="M0 330C120 310 180 290 280 250S430 200 520 130 640 70 690 64C730 60 735 290 780 300S900 285 1000 262"/>
+    </svg>
+    <span class="chip">73 GB cleared</span>
+  </div>
+  <h3 class="rise">Used and free space over time, so the next full disk is not a surprise.</h3>
+</section>
+
+</div>
+
+<section class="deep" id="deep">
+  <h2 class="giant">
+    <span>One <i class="g g-map"><b></b><b></b><b></b><b></b></i> lens</span>
+    <span>for every <i class="g g-ring"></i></span>
+    <span>last <i class="g g-bars"><b></b><b></b><b></b></i> byte</span>
+  </h2>
+  <p>Map, cleanup, app removal, memory and disk history in one native Mac app.</p>
+  <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download DiskLens</a>
+  <div class="orbit" aria-hidden="true">
+    <div class="ring r1"><b style="--c:var(--apple)"></b></div>
+    <div class="ring r2"><b style="--c:var(--node)"></b><b style="--c:var(--rust)"></b></div>
+    <div class="ring r3"><b style="--c:var(--other)"></b><b style="--c:var(--media)"></b><b style="--c:var(--android)"></b></div>
+    <div class="core"><svg><use href="#lens"/></svg></div>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <div class="head"><h2>Everything else it does.</h2>
+    <div class="arrows"><button class="round" id="prev" aria-label="Previous features"><svg style="transform:scaleX(-1)"><use href="#arrow"/></svg></button><button class="round" id="next" aria-label="More features"><svg><use href="#arrow"/></svg></button></div></div>
+  <ul class="rail" id="rail" tabindex="0" aria-label="Features">
+    <li><div class="art a1" aria-hidden="true"><i></i><i></i><i></i></div><h3>Quick preview</h3><p>Look inside a video, photo or document with Quick Look before you decide.</p></li>
+    <li><div class="art a2" aria-hidden="true"><i></i><i></i><i></i><i></i></div><h3>Projects</h3><p>Every repo, what its build folders cost, and when you last worked on it.</p></li>
+    <li><div class="art a3" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h3>App removal</h3><p>Uninstall an app together with the caches and support files it leaves behind.</p></li>
+    <li><div class="art a4" aria-hidden="true"><i></i><i></i></div><h3>Mobile kits</h3><p>Finds simulator runtimes, emulators, system images and NDKs, and marks the ones in use.</p></li>
+    <li><div class="art a5" aria-hidden="true"><i><svg><use href="#lens"/></svg>42 GB</i></div><h3>Menu bar</h3><p>Your free space, always in sight.</p></li>
+    <li><div class="art a6" aria-hidden="true"><i></i><i></i></div><h3>Light and dark</h3><p>Two full themes that follow your Mac.</p></li>
+  </ul>
+</section>
+
+<section class="safe" id="safe">
+  <h2>Careful with your files.</h2>
+  <div class="list">
+    <details name="safe" open><summary><i style="--c:var(--media)"></i>Cleaning is permanent</summary><p>It frees the space right away and cannot be undone. DiskLens says so on every item and waits for your click.</p></details>
+    <details name="safe"><summary><i style="--c:var(--node)"></i>Only known junk</summary><p>Clean works only on folders that match a rule, and checks again right before deleting.</p></details>
+    <details name="safe"><summary><i style="--c:var(--other)"></i>Clear labels</summary><p>Safe, Rebuildable or Caution, with a note on what brings each one back.</p></details>
+    <details name="safe"><summary><i style="--c:var(--apple)"></i>No password to clean</summary><p>macOS may ask for one only when you uninstall an app that needs an administrator.</p></details>
+  </div>
+</section>
+
+<section class="end" id="end">
+  <svg class="fly f1" aria-hidden="true"><use href="#cursor"/></svg><svg class="fly f2" aria-hidden="true"><use href="#cursor"/></svg><svg class="fly f3" aria-hidden="true"><use href="#cursor"/></svg>
+  <h2>Your next 40 GB is a click away.</h2>
+  <p>macOS 14 or later. To size protected folders, allow Full Disk Access in System Settings.</p>
+  <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download for macOS</a>
+</section>
+</main>
+
+<div class="foot" data-p="view">
+  <div class="quilt" id="quilt" aria-hidden="true"></div>
+  <footer>
+    <div class="cols">
+      <div><b>App</b><a href="#map">Map</a><a href="#clean">Clean</a><a href="#watch">Watch</a><a href="#features">Features</a><a href="#safe">Safety</a></div>
+      <div><b>Project</b><a href="https://github.com/jxngrx/disklens">GitHub</a><a href="https://github.com/jxngrx/disklens/releases">Releases</a><a href="https://github.com/jxngrx/disklens/issues">Report a problem</a></div>
+      <div><b>Maker</b><a href="https://jxngrx.com" rel="me">jxngrx.com</a><a href="https://x.com/jxngrx" rel="me">X</a><a href="https://github.com/jxngrx" rel="me">GitHub</a></div>
+    </div>
+    <p class="legal"><span class="brand"><svg width="24" height="24" aria-hidden="true"><use href="#lens"/></svg>DiskLens</span><span>Built by jxngrx</span></p>
+  </footer>
+</div>
+
+<div class="dock" id="dock" data-state="prompt">
+  <div class="prompt" aria-hidden="true"><b>Find</b> <span id="find"></span><i class="sw"><u></u><u></u></i></div>
+  <nav class="ruler" id="ruler" aria-label="Chapters"><a href="#map">Map</a><s></s><a href="#clean">Clean</a><s></s><a href="#watch">Watch</a><i class="head" id="head"></i></nav>
+</div>
 
 <script src="main.js"></script>
 </body>
