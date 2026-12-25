@@ -9,20 +9,21 @@ struct MobilePackView: View {
     @Bindable var model: AppModel
     @State private var items: [MobileItem]?
     @State private var confirm: MobileItem?
-    @State private var log: [String] = []
     @AppStorage("boxesMode") private var boxesMode = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Mobile pack").font(.title2.bold())
-                Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            ScreenHeader(title: "Mobile", subtitle: "Emulators, system images, NDKs and simulator runtimes. Items in use are protected.") {
+                if !License.proEnabled {
+                    Text("PRO").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accentText).padding(.horizontal, 6).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.accentText)).help("Your trial has ended. Activate a license in Settings.")
+                }
                 ViewModePicker()
-                if !License.proEnabled { Text("PRO").font(.caption.bold()).padding(4).background(.orange, in: Capsule()) }
+                HeroNumber(value: formatBytes((items ?? []).reduce(0) { $0 + $1.bytes }), label: "total")
             }
-            Text("Items in use by an AVD, a project or a simulator are not offered for cleaning.")
-                .foregroundStyle(.secondary)
-            if let items, boxesMode {
+            if let items, items.isEmpty {
+                EmptyState(icon: AppTab.mobile.icon, title: "No mobile runtimes found", detail: "No simulators, Android emulators or NDKs detected.")
+            } else if let items, boxesMode {
                 BoxesView(items: items.map { i in
                     BoxItem(id: i.id, title: i.name, subtitle: i.inUse ? "in use" : "", bytes: i.bytes,
                             color: (i.kind == .simRuntime || i.kind == .unavailableSimulators ? Category.apple : .android).color,
@@ -39,14 +40,13 @@ struct MobilePackView: View {
                         }
                     }
                 }
-                .overlay { if items.isEmpty { Text("No Android SDK or simulator data found.").foregroundStyle(.secondary) } }
+                .themedList()
             } else {
-                ProgressView("Reading Android SDK and simulators…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 12) { IconLoader(size: 56); Text("Reading Android SDK and simulators…").foregroundStyle(Theme.text2) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            ForEach(log, id: \.self) { Text($0).font(.caption.monospaced()).foregroundStyle(.secondary) }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .screen()
         .task {
             let projects = Projects.collect(store: model.store, rules: model.rules).map(\.path)
             items = await Task.detached { MobilePack(projectPaths: projects).items() }.value
@@ -54,13 +54,11 @@ struct MobilePackView: View {
         .alert("Run \(confirm?.command.joined(separator: " ") ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button("Run", role: .destructive) {
                 if let c = confirm {
-                    let r = model.cleaner.runner.run(c.command)
-                    log.append((r.ok ? "ok: " : "failed: ") + (model.cleaner.runner.log.last ?? ""))
-                    items?.removeAll { $0.id == c.id }
+                    Task { if await model.removeMobile(c) { items?.removeAll { $0.id == c.id } } }
                 }
             }
         } message: {
-            Text("This uses the tool's own command. It cannot be undone or quarantined.")
+            Text("This uses the tool's own command. It cannot be undone.")
         }
     }
 
@@ -80,12 +78,13 @@ struct MobilePackView: View {
                 HStack { Text(i.name).fontWeight(.medium); SafetyBadge(safety: i.safety) }
                 Text(i.inUse ? "In use by \(i.usedBy.joined(separator: ", "))"
                      : i.kind == .avd ? "Emulator disk and its data" : "No AVD, project or simulator uses it")
-                    .font(.caption).foregroundStyle(i.inUse ? .orange : .secondary)
+                    .font(.caption).foregroundStyle(i.inUse ? Theme.warningText : Theme.text2)
             }
             Spacer()
-            Text(formatBytes(i.bytes)).monospacedDigit()
-            Button("Remove…") { confirm = i }.disabled(i.inUse || !License.proEnabled)
+            Text(formatBytes(i.bytes)).fontWeight(.semibold).monospacedDigit()
+            Button("Remove…") { confirm = i }.buttonStyle(.themed(.normal, small: true)).disabled(i.inUse || !License.proEnabled || model.busy != nil)
         }
+        .padding(.vertical, 4)
     }
 }
 
@@ -96,12 +95,11 @@ struct GrowthView: View {
     let samples = History.load(from: UserDefaults.standard.string(forKey: "historyFile").map { URL(fileURLWithPath: $0) } ?? History.defaultURL)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Disk growth").font(.title2.bold())
+        VStack(alignment: .leading, spacing: 14) {
+            ScreenHeader(title: "Growth", subtitle: "Used and free space on this Mac over time") {}
             if samples.count < 2 {
-                Text("DiskLens records used space after each scan (at most hourly). The chart fills in over time.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(icon: AppTab.growth.icon, title: "Not enough history yet",
+                           detail: "DiskLens records used space after each scan, at most hourly. The chart fills in over time.")
             } else {
                 Chart(samples) { s in
                     LineMark(x: .value("Date", s.date), y: .value("Used GB", Double(s.usedBytes) / 1e9))
@@ -109,11 +107,13 @@ struct GrowthView: View {
                     LineMark(x: .value("Date", s.date), y: .value("Free GB", Double(s.freeBytes) / 1e9))
                         .foregroundStyle(by: .value("Series", "Free"))
                 }
+                .chartForegroundStyleScale(["Used": Theme.chartUsed, "Free": Theme.chartFree])
                 .chartYAxisLabel("GB")
+                .padding(16)
+                .card()
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .screen()
     }
 }
 

@@ -23,14 +23,14 @@ Open `DiskLens.xcodeproj` in Xcode 16+ (macOS 14+ target) to run the app.
 
 DiskLens deletes files, so these are not negotiable:
 
-- Never require root, and never touch source files.
-- Every deletion must be recoverable (quarantine) unless the user explicitly picks permanent delete.
+- Cleaning never requires root and never touches source files. Only the app uninstaller may show the macOS administrator prompt.
+- Cleaning is permanent, so always show the exact path and size and wait for the user to confirm.
 - Re-check the rule at clean time; do not trust stale scan data.
 - Tests may only create or delete inside `$TMPDIR/disklens-fixtures/`.
 
 ## Adding a cleanup rule
 
-Rules live in `Packages/DiskLensCore/Sources/DiskLensCore/Rules/rules.json`. Add the rule, a fixture that matches it, and a test that proves it cleans and restores.
+Rules live in `Packages/DiskLensCore/Sources/DiskLensCore/Rules/rules.json`. Add the rule, a fixture that matches it, and a test that proves it matches that folder and not its neighbours.
 
 ## Commits and PRs
 

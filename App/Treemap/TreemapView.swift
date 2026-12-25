@@ -4,6 +4,8 @@ import SwiftUI
 /// Draws all boxes in one `Canvas`. Hit testing uses the model's flat `boxes` array.
 struct TreemapView: View {
     @Bindable var model: AppModel
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -14,8 +16,8 @@ struct TreemapView: View {
                 let (zoom, layoutAt, resizing) = (model.zoom, model.layoutAt, model.resizing)
                 Canvas(rendersAsynchronously: false) { ctx, size in
                     _ = resizing
-                    TreemapRenderer.draw(&ctx, size: size, boxes: model.boxes, hovered: model.hovered?.id,
-                                         zoom: zoom, now: Date(), layoutAt: layoutAt)
+                    TreemapRenderer.draw(&ctx, size: size, boxes: model.boxes, hovered: model.hovered?.id, selected: model.selected?.raw,
+                                         zoom: reduceMotion ? nil : zoom, shimmer: !reduceMotion, now: Date(), layoutAt: layoutAt)
                 }
                 .onChange(of: tl.date) {
                     if let z = model.zoom, tl.date.timeIntervalSince(z.start) > Zoom.duration { model.zoom = nil }
@@ -41,9 +43,20 @@ struct TreemapView: View {
             }
         }
         .onTapGesture { p in
+            focused = true
             if let b = model.box(at: p) { model.activate(b) }
         }
-        .contextMenu { TreemapContextMenu(model: model) }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.space) { model.quickLookFocused(); return .handled }
+        .onKeyPress(.return) { model.openSelected(); return .handled }
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { k in
+            guard !k.modifiers.contains(.command) else { return .ignored }
+            model.moveSelection(k.key == .leftArrow || k.key == .upArrow ? -1 : 1)
+            return .handled
+        }
+        .contextMenu { if let b = model.hovered, let n = b.node { NodeMenu(model: model, node: n, rule: b.rule) } }
         .overlay(alignment: .topLeading) { Tooltip(model: model) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("treemap")
@@ -58,7 +71,7 @@ enum TreemapRenderer {
 
     static let resizeDuration = 0.2
 
-    static func draw(_ ctx: inout GraphicsContext, size: CGSize, boxes: [Box], hovered: Int32?, zoom: Zoom?, now: Date,
+    static func draw(_ ctx: inout GraphicsContext, size: CGSize, boxes: [Box], hovered: Int32?, selected: Int32? = nil, zoom: Zoom?, shimmer: Bool = true, now: Date,
                      layoutAt: Date = .distantPast) {
         let bounds = CGRect(origin: .zero, size: size)
         if let z = zoom {
@@ -87,13 +100,10 @@ enum TreemapRenderer {
             guard r.width > 0.5, r.height > 0.5 else { continue }
             let corner = min(radius, min(r.width, r.height) / 3)
             let shape = Path(roundedRect: r, cornerRadius: corner)
-            var color = box.category.color
-            if box.node == nil { color = Color.gray.opacity(0.55) }
-            if box.node?.kind == .restricted { color = Color(red: 0.35, green: 0.30, blue: 0.30) }
-            ctx.fill(shape, with: .linearGradient(Gradient(colors: [color.opacity(0.95), color.opacity(0.78)]),
-                                                  startPoint: r.origin, endPoint: CGPoint(x: r.maxX, y: r.maxY)))
+            let color = box.node == nil ? Theme.merged : box.node?.kind == .restricted ? Theme.restricted : box.category.color
+            ctx.fill(shape, with: .color(color))
             if box.node?.kind == .restricted {
-                ctx.stroke(shape, with: .color(.white.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                ctx.stroke(shape, with: .color(Theme.restrictedLine), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
 
             // Faint second level.
@@ -101,40 +111,41 @@ enum TreemapRenderer {
             for p in (box.from != nil && ease < 1 ? [] : box.preview) {
                 let pr = Path(roundedRect: p.rect.insetBy(dx: 1, dy: 1), cornerRadius: 3)
                 if p.category != box.category { ctx.fill(pr, with: .color(p.category.color.opacity(0.45))) }
-                ctx.stroke(pr, with: .color(.white.opacity(0.16)), lineWidth: 1)
+                ctx.stroke(pr, with: .color(Theme.preview), lineWidth: 1)
             }
 
             // Shimmer while the size is partial.
-            if let n = box.node, n.state != .complete, n.isDirectory {
+            if shimmer, let n = box.node, n.state != .complete, n.isDirectory {
                 let x = r.minX - r.width + CGFloat(phase) * r.width * 3
                 ctx.drawLayer { l in
                     l.clip(to: shape)
                     l.fill(Path(r), with: .linearGradient(
-                        Gradient(colors: [.clear, .white.opacity(0.18), .clear]),
+                        Gradient(colors: [.clear, Theme.shimmer, .clear]),
                         startPoint: CGPoint(x: x, y: r.minY), endPoint: CGPoint(x: x + r.width, y: r.maxY)))
                 }
             }
 
             // Cleanable: accent outline plus a safety badge.
             if let rule = box.rule {
-                ctx.stroke(shape, with: .color(Color.yellow.opacity(0.95)), lineWidth: 2)
+                ctx.stroke(shape, with: .color(Theme.outlineCleanable), lineWidth: 2)
                 // ponytail: text scales with the zoom transform and blurs mid-animation; skip it
                 // while zooming instead of shipping a blurry badge, draw once the zoom settles.
                 if zoom == nil { drawBadge(&ctx, rule.safety, in: r) }
             }
 
             if box.id == hovered {
-                ctx.stroke(shape, with: .color(.white.opacity(0.9)), lineWidth: 2)
+                ctx.stroke(shape, with: .color(Theme.outlineHover), lineWidth: 2)
             }
+            if let selected, box.id == selected { ctx.stroke(shape, with: .color(Theme.outlineSelected), lineWidth: 2.5) }
             if zoom == nil { drawLabel(&ctx, box: box, rect: r) }
         }
     }
 
     static func badgeColor(_ s: Safety) -> Color {
         switch s {
-        case .safe: Color(red: 0.20, green: 0.70, blue: 0.35)
-        case .rebuildable: Color(red: 0.15, green: 0.50, blue: 0.85)
-        case .caution: Color(red: 0.90, green: 0.50, blue: 0.10)
+        case .safe: Theme.badgeSafe
+        case .rebuildable: Theme.badgeRebuildable
+        case .caution: Theme.badgeCaution
         }
     }
 
@@ -156,12 +167,12 @@ enum TreemapRenderer {
         ctx.drawLayer { l in
             l.clip(to: Path(r))
             if r.height >= 36 {
-                let title = l.resolve(Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
-                let sub = l.resolve(Text(size).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)))
+                let title = l.resolve(Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.boxLabel))
+                let sub = l.resolve(Text(size).font(.system(size: 11)).foregroundStyle(Theme.boxLabel.opacity(0.82)))
                 l.draw(title, in: CGRect(x: inner.minX, y: inner.minY + 2, width: inner.width, height: 16))
                 l.draw(sub, in: CGRect(x: inner.minX, y: inner.minY + 18, width: inner.width, height: 15))
             } else {
-                let t = l.resolve(Text("\(name) · \(size)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white))
+                let t = l.resolve(Text("\(name) · \(size)").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.boxLabel))
                 l.draw(t, in: CGRect(x: inner.minX, y: r.midY - 7, width: inner.width, height: 14))
             }
         }
@@ -176,52 +187,72 @@ struct Tooltip: View {
             let p = model.hoverPoint
             let w: CGFloat = 300
             let x = min(max(8, p.x + 16), max(8, model.canvasSize.width - w - 8))
-            let y = p.y + 130 > model.canvasSize.height ? max(8, p.y - 130) : p.y + 18
-            VStack(alignment: .leading, spacing: 3) {
+            let y = p.y + 170 > model.canvasSize.height ? max(8, p.y - 170) : p.y + 18
+            VStack(alignment: .leading, spacing: 4) {
                 if let n = box.node {
-                    Text(n.name).font(.headline).lineLimit(1)
-                    Text(model.path(n)).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-                    Text("Allocated: \(n.state == .complete || n.kind == .restricted ? sizeLabel(n) : "at least " + formatBytes(n.totalBytes))")
-                    Text("Items: \(n.fileCount.formatted()) \(n.fileCount == 1 ? "file" : "files")")
+                    HStack {
+                        Text(n.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let rule = box.rule { SafetyBadge(safety: rule.safety) }
+                    }
+                    Text(model.path(n)).font(.system(size: 11)).foregroundStyle(Theme.text2).lineLimit(2).truncationMode(.middle).padding(.bottom, 4)
+                    line("Size", n.state == .complete || n.kind == .restricted ? sizeLabel(n) : "at least " + formatBytes(n.totalBytes))
+                    if n.isDirectory || n.kind == .otherFiles { line("Items", "\(n.fileCount.formatted()) \(n.fileCount == 1 ? "file" : "files")") }
                     if n.modified > 0 {
-                        Text("Modified: \(Date(timeIntervalSince1970: TimeInterval(n.modified)).formatted(date: .abbreviated, time: .shortened))")
+                        line("Modified", Date(timeIntervalSince1970: TimeInterval(n.modified)).formatted(date: .abbreviated, time: .shortened))
                     }
-                    if let g = model.gitDates[n.id], !g.isEmpty { Text("Last commit: \(g)") }
-                    if let rule = box.rule {
-                        Text("Cleanable: \(rule.name) · \(rule.safety.label)").foregroundStyle(.yellow)
+                    if let g = model.gitDates[n.id], !g.isEmpty { line("Last commit", g) }
+                    if let rule = box.rule { line("Cleanable", rule.name) }
+                    if n.kind == .file { hint("Click or press Space to preview") }
+                    if n.kind == .otherFiles { hint("Click to list them") }
+                    if n.kind == .restricted {
+                        Text(model.diskAccess ? "macOS keeps this folder private, so it cannot be sized." : "Needs Full Disk Access to be sized.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.warningText)
                     }
-                    if n.kind == .restricted { Text("No permission. Grant Full Disk Access to size it.").foregroundStyle(.orange) }
                 } else {
-                    Text("\(box.merged.count) smaller items").font(.headline)
-                    Text(formatBytes(box.merged.reduce(0) { $0 + $1.totalBytes }))
-                    Text("Click to list them").foregroundStyle(.secondary)
+                    Text("\(box.merged.count) smaller items").font(.system(size: 13, weight: .semibold))
+                    line("Size", formatBytes(box.merged.reduce(0) { $0 + $1.totalBytes }))
+                    hint("Click to list them")
                 }
             }
-            .font(.callout)
-            .padding(8)
+            .foregroundStyle(Theme.text)
+            .padding(12)
             .frame(width: w, alignment: .leading)
-            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 8))
-            .shadow(radius: 4)
+            .card()
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
             .offset(x: x, y: y)
             .allowsHitTesting(false)
         }
     }
+
+    func line(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundStyle(Theme.text2)
+            Spacer(minLength: 12)
+            Text(v).fontWeight(.medium).monospacedDigit().lineLimit(1)
+        }
+        .font(.system(size: 11))
+    }
+
+    func hint(_ s: String) -> some View { Text(s).font(.system(size: 11)).foregroundStyle(Theme.accentText) }
 }
 
-struct TreemapContextMenu: View {
-    @Bindable var model: AppModel
+/// Right-click menu shared by the treemap and the sidebar list.
+struct NodeMenu: View {
+    let model: AppModel
+    let node: NodeInfo
+    let rule: Rule?
 
     var body: some View {
-        if let n = model.hovered?.node, n.kind != .systemOther, n.kind != .otherFiles {
-            if let rule = model.hovered?.rule {
-                Button("Clean \(rule.name)…") { model.requestClean([n]) }
-                Divider()
-            }
-            Button("Reveal in Finder") { model.reveal(n) }
-            Button("Quick Look") { model.quickLook(n) }
-            Button("Copy Path") { model.copyPath(n) }
+        if node.kind != .systemOther, node.kind != .otherFiles {
+            if node.kind == .file { Button("Preview") { model.quickLook(node) } }
+            if let rule { Button("Clean \(rule.name)…") { model.requestClean([node]) } }
             Divider()
-            Button("Move to Trash…") { model.trashCandidate = n }
+            if node.kind != .file { Button("Quick Look") { model.quickLook(node) } }
+            Button("Reveal in Finder") { model.reveal(node) }
+            Button("Copy Path") { model.copyPath(node) }
+            Divider()
+            Button("Move to Trash…") { model.trashCandidate = node }
         }
     }
 }

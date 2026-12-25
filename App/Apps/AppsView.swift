@@ -57,7 +57,7 @@ final class AppsState {
         working = true
         message = nil
         let paths = [app.path] + left.map(\.path).filter { picked.contains($0) }
-        let freed = pickedBytes
+        let sizes = Dictionary([(app.path, app.bytes)] + left.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         if let b = app.bundleID { NSRunningApplication.runningApplications(withBundleIdentifier: b).forEach { $0.terminate() } }
         let store = model.store
         Task.detached(priority: .userInitiated) {
@@ -66,6 +66,9 @@ final class AppsState {
             await MainActor.run {
                 for p in out.removed { if let id = store.find(path: p) { store.remove(id) } }
                 self.working = false
+                let freed = out.removed.reduce(UInt64(0)) { $0 + (sizes[$1] ?? 0) }
+                self.leftovers?.removeAll { out.removed.contains($0.path) }
+                self.picked.subtract(out.removed)
                 if out.removed.contains(app.path) {
                     self.apps?.removeAll { $0.id == app.id }
                     self.selected = nil
@@ -75,8 +78,7 @@ final class AppsState {
                     ? "Uninstalled \(app.name): \(out.removed.count) items, \(formatBytes(freed)) freed."
                     : "Removed \(out.removed.count) items. \(out.failed.count) could not be removed (permission or protected): "
                       + out.failed.prefix(2).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-                model.refresh(force: true)
-                model.refreshDevIndex()
+                model.treeChanged()
             }
         }
     }
@@ -89,8 +91,8 @@ struct AppsView: View {
 
     var body: some View {
         HSplitView {
-            listPane.frame(minWidth: 420, idealWidth: 560)
-            detailPane.frame(minWidth: 380, idealWidth: 460)
+            listPane.frame(minWidth: 360, idealWidth: 600)
+            detailPane.frame(minWidth: 300, idealWidth: 440, maxHeight: .infinity).background(Theme.surface)
         }
         .task { state.load(model) }
         .accessibilityIdentifier("apps-view")
@@ -107,12 +109,7 @@ struct AppsView: View {
 
     var listPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Apps").font(.title2.bold())
-                if let apps = state.apps {
-                    Text("\(apps.count) · \(formatBytes(apps.reduce(0) { $0 + $1.bytes }))").foregroundStyle(.secondary)
-                }
-                Spacer()
+            ScreenHeader(title: "Applications", subtitle: state.apps.map { "\($0.count) apps · \(formatBytes($0.reduce(0) { $0 + $1.bytes })) total" } ?? "Looking for apps…") {
                 Picker("Sort", selection: Binding(get: { state.bySize }, set: { state.bySize = $0 })) {
                     Text("Size").tag(true)
                     Text("Name").tag(false)
@@ -120,23 +117,26 @@ struct AppsView: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 110)
             }
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search apps", text: Binding(get: { state.search }, set: { state.search = $0 })).textFieldStyle(.plain)
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.text2)
+                TextField("Search applications…", text: Binding(get: { state.search }, set: { state.search = $0 })).textFieldStyle(.plain)
                 if !state.search.isEmpty {
-                    Button { state.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    Button { state.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.text2)
+                        .accessibilityLabel("Clear search")
                 }
             }
-            .padding(8)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            .font(.system(size: 12))
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.borderStrong))
 
             if state.apps == nil {
                 VStack(spacing: 12) {
                     IconLoader(size: 56)
-                    Text("Finding your apps…").foregroundStyle(.secondary)
+                    Text("Finding your apps…").foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if filtered.isEmpty {
-                Text("No apps found.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(icon: "square.grid.3x3", title: "No applications found")
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -155,9 +155,8 @@ struct AppsView: View {
             let maxBytes = max(1, (state.apps ?? []).map(\.bytes).max() ?? 1)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("\(apps.count)").font(.caption2.weight(.bold)).padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(.quaternary, in: Capsule())
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text2)
+                    CountPill(count: apps.count)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 10)], spacing: 10) {
                     ForEach(apps) { app in
@@ -176,14 +175,12 @@ struct AppsView: View {
         if let app = state.selected {
             appDetail(app)
         } else {
-            VStack(spacing: 24) {
-                Spacer()
+            VStack(alignment: .leading, spacing: 16) {
                 DiskCard()
-                if let m = state.message { Text(m).font(.callout).foregroundStyle(.green).multilineTextAlignment(.center).padding(.horizontal) }
+                if let m = state.message { Label(m, systemImage: "checkmark.circle").font(.callout).foregroundStyle(Theme.successText) }
                 Spacer()
-                Text("Select an app to see everything it leaves on your Mac")
-                    .font(.caption).foregroundStyle(.secondary).padding(.bottom, 12)
             }
+            .padding(16)
             .frame(maxWidth: .infinity)
         }
     }
@@ -193,14 +190,15 @@ struct AppsView: View {
             HStack(spacing: 14) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.name).font(.title2.bold())
+                    Text(app.name).font(.system(size: 16, weight: .bold)).lineLimit(2)
                     Text([app.version.map { "v\($0)" }, app.bundleID].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text((app.path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Theme.text2)
+                    Text((app.path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(Theme.text2)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Text(formatBytes(app.bytes)).font(.title3.bold().monospacedDigit())
+                Text(formatBytes(app.bytes)).font(.system(size: 15, weight: .bold)).monospacedDigit()
+                Button("Close") { state.selected = nil; state.message = nil }.buttonStyle(.themed(.ghost, small: true)).disabled(state.working)
             }
             Divider()
             if let left = state.leftovers {
@@ -210,15 +208,15 @@ struct AppsView: View {
                     if !left.isEmpty {
                         Button(state.picked.count == left.count ? "Deselect all" : "Select all") {
                             state.picked = state.picked.count == left.count ? [] : Set(left.map(\.path))
-                        }.buttonStyle(.link)
+                        }.buttonStyle(.themed(.ghost, small: true))
                     }
                 }
                 List {
                     HStack {
-                        Image(systemName: "app.fill").foregroundStyle(.blue)
-                        VStack(alignment: .leading) { Text("\(app.name).app").fontWeight(.medium); Text("The app itself").font(.caption).foregroundStyle(.secondary) }
+                        Image(systemName: "app.fill").foregroundStyle(Theme.accentText)
+                        VStack(alignment: .leading) { Text("\(app.name).app").fontWeight(.medium); Text("The app itself").font(.caption).foregroundStyle(Theme.text2) }
                         Spacer()
-                        Text(formatBytes(app.bytes)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(formatBytes(app.bytes)).monospacedDigit().foregroundStyle(Theme.text2)
                     }
                     ForEach(left) { l in
                         HStack {
@@ -227,29 +225,30 @@ struct AppsView: View {
                                 .labelsHidden()
                             VStack(alignment: .leading, spacing: 1) {
                                 Text((l.path as NSString).lastPathComponent).fontWeight(.medium).lineLimit(1)
-                                Text((l.path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary)
+                                Text((l.path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(Theme.text2)
                                     .lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
-                            Text(formatBytes(l.bytes)).monospacedDigit().foregroundStyle(.secondary)
+                            Text(formatBytes(l.bytes)).monospacedDigit().foregroundStyle(Theme.text2)
                         }
                     }
                 }
                 .listStyle(.inset)
+                .themedList()
             } else {
                 VStack(spacing: 12) {
                     IconLoader(size: 48)
-                    Text("Searching everywhere for \(app.name) files…").foregroundStyle(.secondary)
+                    Text("Searching everywhere for \(app.name) files…").foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if let m = state.message { Text(m).font(.callout).foregroundStyle(.orange) }
+            if let m = state.message { Text(m).font(.callout).foregroundStyle(Theme.warningText) }
             HStack {
-                Text("\(formatBytes(state.pickedBytes)) will be freed").foregroundStyle(.secondary)
+                Text("\(formatBytes(state.pickedBytes)) will be freed").fontWeight(.bold).monospacedDigit().foregroundStyle(Theme.accentText)
                 Spacer()
                 if state.working { ProgressView().controlSize(.small) }
                 Button("Uninstall Completely…", role: .destructive) { confirm = true }
-                    .buttonStyle(.borderedProminent).tint(.red)
+                    .buttonStyle(.themed(.danger))
                     .disabled(state.leftovers == nil || state.working)
                     .accessibilityIdentifier("uninstall")
             }
@@ -269,67 +268,80 @@ struct AppTile: View {
     let app: InstalledApp
     let maxBytes: UInt64
     let selected: Bool
+    @State private var hovering = false
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 48, height: 48)
-            Text(app.name).font(.system(size: 12, weight: .medium)).lineLimit(2).multilineTextAlignment(.center)
-            Text(formatBytes(app.bytes)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(app.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail).padding(.top, 4)
+            Text(formatBytes(app.bytes)).font(.system(size: 11)).foregroundStyle(Theme.text2).monospacedDigit()
             GeometryReader { g in
-                Capsule().fill(.quaternary)
+                Capsule().fill(Theme.raised)
                     .overlay(alignment: .leading) {
-                        Capsule().fill(LinearGradient(colors: [.blue, .purple], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(3, g.size.width * CGFloat(Double(app.bytes) / Double(maxBytes))))
+                        Capsule().fill(Theme.bar).frame(width: max(4, g.size.width * CGFloat(Double(app.bytes) / Double(maxBytes))))
                     }
             }
-            .frame(height: 3)
+            .frame(height: 4).padding(.top, 4)
         }
-        .padding(.horizontal, 8).padding(.vertical, 10)
+        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
         .frame(maxWidth: .infinity)
-        .background(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Color.accentColor : .clear, lineWidth: 1.5))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(selected ? Theme.accentTint : hovering ? Theme.raised : Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Theme.accentText : hovering ? Theme.borderStrong : Theme.border, lineWidth: 1.5))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .onHover { hovering = $0 }
+        .help(app.name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(app.name), \(formatBytes(app.bytes))")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
-/// Startup volume summary: name, free space, purgeable and how full it is.
+/// Startup volume summary: how full it is, free and purgeable space.
 struct DiskCard: View {
     @State private var info: (name: String, total: Int, avail: Int, important: Int)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                Image(systemName: "internaldrive.fill").font(.system(size: 40)).foregroundStyle(.secondary)
-                if let i = info {
-                    let used = i.total - i.avail
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(i.name).font(.title3.bold())
-                            Spacer()
-                            Text("\(Int(Double(used) / Double(max(i.total, 1)) * 100))% full").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text("Available: \(formatBytes(UInt64(i.avail)))").font(.caption)
-                        Text("Purgeable: \(formatBytes(UInt64(max(0, i.important - i.avail))))").font(.caption)
+        VStack(alignment: .leading, spacing: 16) {
+            if let i = info {
+                let used = Double(i.total - i.avail) / Double(max(i.total, 1))
+                HStack(spacing: 14) {
+                    Image(systemName: "internaldrive").font(.system(size: 32, weight: .light)).foregroundStyle(Theme.accentText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i.name).font(.system(size: 16, weight: .bold))
+                        Text("\(Int(used * 100))% full · \(formatBytes(UInt64(i.total)))").font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.text2)
                     }
                 }
-            }
-            if let i = info {
-                let used = i.total - i.avail
-                HStack {
-                    Text(formatBytes(UInt64(used))).font(.caption2).foregroundStyle(.secondary)
-                    ProgressView(value: Double(used), total: Double(max(i.total, 1)))
-                    Text(formatBytes(UInt64(i.total))).font(.caption2).foregroundStyle(.secondary)
+                GeometryReader { g in
+                    RoundedRectangle(cornerRadius: 6).fill(Theme.raised)
+                        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 6).fill(Theme.bar).frame(width: g.size.width * used) }
+                }
+                .frame(height: 12)
+                .accessibilityHidden(true)
+                HStack(spacing: 12) {
+                    stat("Available", i.avail)
+                    stat("Purgeable", max(0, i.important - i.avail))
                 }
             }
+            Text("Select an app to see everything it leaves on your Mac.").font(.system(size: 12)).foregroundStyle(Theme.text2)
         }
-        .padding(18)
-        .frame(width: 380)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(Theme.bg)
         .onAppear {
             let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeNameKey, .volumeTotalCapacityKey,
                 .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
             if let v { info = (v.volumeName ?? "Macintosh HD", v.volumeTotalCapacity ?? 0, v.volumeAvailableCapacity ?? 0,
                                Int(v.volumeAvailableCapacityForImportantUsage ?? 0)) }
         }
+    }
+
+    func stat(_ label: String, _ bytes: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.text2)
+            Text(formatBytes(UInt64(bytes))).font(.system(size: 16, weight: .bold)).monospacedDigit()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(radius: 8)
     }
 }

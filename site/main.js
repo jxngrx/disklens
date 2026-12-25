@@ -4,11 +4,11 @@
 
   /* ---------- hero: a treemap you inspect with a lens ---------- */
   const field = $("field"), base = $("baseLayer"), lit = $("litLayer"), lens = $("lens"), hint = $("hint");
-  const DATA = [ // [name, GB, colour] – colours follow the app's category legend
-    ["Xcode DerivedData", 38, "#2f6fdd"], ["node_modules", 24, "#2f9e62"], ["Docker.raw", 21, "#6a5fd6"],
-    ["iOS Simulators", 16, "#2f6fdd"], [".gradle", 11, "#1f9a96"], ["Movies", 9, "#d2457f"],
-    ["Pods", 7, "#2f6fdd"], ["target", 6, "#e4793b"], ["Library/Caches", 5, "#6b7280"],
-    [".npm", 4, "#2f9e62"], ["Photos", 3.5, "#d2457f"], ["Android SDK", 3, "#1f9a96"], [".cargo", 2, "#e4793b"],
+  const DATA = [ // [name, GB, category]: colours are the app's category colours, set per theme in style.css
+    ["Xcode DerivedData", 38, "apple"], ["node_modules", 24, "node"], ["Docker.raw", 21, "other"],
+    ["iOS Simulators", 16, "apple"], [".gradle", 11, "android"], ["Movies", 9, "media"],
+    ["Pods", 7, "apple"], ["target", 6, "rust"], ["Library/Caches", 5, "system"],
+    [".npm", 4, "node"], ["Photos", 3.5, "media"], ["Android SDK", 3, "android"], [".cargo", 2, "rust"],
   ];
   let r = 130, px = 0, py = 0, tx = 0, ty = 0, moved = false, W = 0, H = 0;
 
@@ -28,7 +28,7 @@
     W = field.clientWidth; H = field.clientHeight;
     const cells = []; layout(DATA, 6, 6, W - 12, H - 12, cells);
     const html = (lit_) => cells.map(([[n, gb, c], x, y, w, h]) =>
-      `<div class="tile" style="left:${x + 3}px;top:${y + 3}px;width:${w - 6}px;height:${h - 6}px;--c:${c}">${
+      `<div class="tile" style="left:${x + 3}px;top:${y + 3}px;width:${w - 6}px;height:${h - 6}px;--c:var(--${c})">${
         lit_ ? `<b>${n}</b><span>${gb} GB</span>` : ""}</div>`).join("");
     base.innerHTML = html(false); lit.innerHTML = html(true);
     r = Math.max(84, Math.min(150, W * 0.14));
@@ -75,7 +75,7 @@
     win.style.setProperty("--ry", (-10 * (1 - settle)).toFixed(2) + "deg");
     win.style.setProperty("--sc", (0.9 + 0.1 * settle).toFixed(3));
     rail.parentElement.style.setProperty("--p", p.toFixed(3)); rail.style.setProperty("--p", p.toFixed(3));
-    const i = Math.min(2, Math.floor(p * 3));
+    const i = Math.min(shots.length - 1, Math.floor(p * shots.length));
     if (i !== cur) {
       cur = i;
       shots.forEach((s, k) => s.classList.toggle("on", k === i));

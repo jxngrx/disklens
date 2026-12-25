@@ -37,18 +37,29 @@ enum Category: String, CaseIterable {
 
     var color: Color {
         switch self {
-        case .node: Color(red: 0.25, green: 0.62, blue: 0.36)
-        case .apple: Color(red: 0.20, green: 0.48, blue: 0.85)
-        case .android: Color(red: 0.13, green: 0.60, blue: 0.58)
-        case .rust: Color(red: 0.85, green: 0.47, blue: 0.20)
-        case .otherDev: Color(red: 0.55, green: 0.45, blue: 0.78)
-        case .media: Color(red: 0.80, green: 0.33, blue: 0.53)
-        case .apps: Color(red: 0.36, green: 0.36, blue: 0.82)
-        case .system: Color(red: 0.42, green: 0.44, blue: 0.48)
-        case .folder: Color(red: 0.29, green: 0.40, blue: 0.52)
-        case .file: Color(red: 0.45, green: 0.52, blue: 0.60)
+        case .node: Self.nodeColor
+        case .apple: Self.appleColor
+        case .android: Self.androidColor
+        case .rust: Self.rustColor
+        case .otherDev: Self.otherDevColor
+        case .media: Self.mediaColor
+        case .apps: Self.appsColor
+        case .system: Self.systemColor
+        case .folder: Self.folderColor
+        case .file: Self.fileColor
         }
     }
+
+    private static let nodeColor = Theme.dyn(0xA8D5BA, 0x0F7A55)
+    private static let appleColor = Theme.dyn(0xA9C8EE, 0x2563EB)
+    private static let androidColor = Theme.dyn(0x9FD8D2, 0x0E7490)
+    private static let rustColor = Theme.dyn(0xF6B99A, 0xB4481E)
+    private static let otherDevColor = Theme.dyn(0xEAD699, 0x9A6700)
+    private static let mediaColor = Theme.dyn(0xF59BB8, 0xBE2D83)
+    private static let appsColor = Theme.dyn(0xB9B8F2, 0x4F46E5)
+    private static let systemColor = Theme.dyn(0xD3C5CB, 0x3F4260)
+    private static let folderColor = Theme.dyn(0xF3CBD6, 0x343A78)
+    private static let fileColor = Theme.dyn(0xE6DADF, 0x4A4F73)
 
     var label: String {
         switch self {
@@ -67,7 +78,7 @@ enum Category: String, CaseIterable {
 }
 
 func formatBytes(_ b: UInt64) -> String {
-    ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file)
+    b == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file)
 }
 
 /// "1.8 GB", or "≥ 1.8 GB" while the size is still growing.

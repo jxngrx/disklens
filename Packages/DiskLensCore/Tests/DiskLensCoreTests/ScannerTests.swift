@@ -57,6 +57,34 @@ import Testing
         #expect(scanner.store.node(.root).state == .complete)
     }
 
+    /// A folder deleted behind the tree's back disappears on relist instead of staying as an empty ghost.
+    @Test func relistDropsDeletedFolders() async throws {
+        let root = try Fixtures.makeRoot("ghost")
+        defer { Fixtures.remove(root) }
+        try Fixtures.writeFile(root.appendingPathComponent("gone/deep/a.bin"), bytes: 2 << 20)
+        try Fixtures.writeFile(root.appendingPathComponent("keep/b.bin"), bytes: 2 << 20)
+        let scanner = DiskScanner(rootPath: root.path)
+        await scanner.run()
+        let gone = try #require(scanner.store.find(path: root.path + "/gone"))
+        let before = scanner.store.node(.root).totalBytes
+        let size = scanner.store.node(gone).totalBytes
+        try FileManager.default.removeItem(at: root.appendingPathComponent("gone"))
+        await scanner.relist([gone])
+        #expect(scanner.store.find(path: root.path + "/gone") == nil)
+        #expect(scanner.store.node(.root).totalBytes == before - size)
+        #expect(scanner.store.node(.root).state == .complete)
+    }
+
+    @Test func diskAccessProbe() throws {
+        let root = try Fixtures.makeRoot("access")
+        defer { Fixtures.remove(root) }
+        let file = root.appendingPathComponent("probe")
+        try Fixtures.writeFile(file, bytes: 10)
+        #expect(DiskAccess.isGranted(probe: file.path))
+        chmod(file.path, 0)
+        #expect(!DiskAccess.isGranted(probe: file.path))
+    }
+
     @Test func symlinksNotFollowed() async throws {
         let root = try Fixtures.makeRoot("symlink")
         defer { Fixtures.remove(root) }

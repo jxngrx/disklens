@@ -1,5 +1,6 @@
 import AppKit
 import DiskLensCore
+import QuickLook
 import Sparkle
 import SwiftUI
 
@@ -7,7 +8,6 @@ import SwiftUI
 struct DiskLensApp: App {
     @State private var model: AppModel
     @State private var status = DiskStatus()
-    // No update checks on fixture runs (UI tests, selftest).
     // No update checks on fixture runs (UI tests, selftest).
     private let updater = SPUStandardUpdaterController(startingUpdater: !CommandLine.arguments.contains("-scanRoot"), updaterDelegate: nil, userDriverDelegate: nil)
 
@@ -64,33 +64,43 @@ struct ContentView: View {
             SidebarList(model: model)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
+            Group {
             switch model.tab {
             case .files:
                 VStack(spacing: 0) {
-                    if model.restrictedCount > 0 && !fdaDismissed {
-                        FullDiskAccessBanner(count: model.restrictedCount) { fdaDismissed = true }
+                    if model.restrictedCount > 0 && !model.diskAccess && !fdaDismissed {
+                        FullDiskAccessBanner(model: model) { fdaDismissed = true }
                     }
                     BreadcrumbBar(model: model)
                     Divider()
                     TreemapView(model: model)
-                        .padding(6)
-                    Divider()
+                        .padding(.horizontal, 16).padding(.vertical, 10)
                     HStack {
                         LegendBar()
                         Spacer(minLength: 12)
-                        Text(model.statusText).font(.caption).foregroundStyle(.secondary)
+                        Text(model.statusText).font(.caption).foregroundStyle(Theme.text2)
                             .accessibilityIdentifier("scan-status")
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
                 }
+                .navigationTitle("Files")
             case .apps: AppsView(model: model).navigationTitle("Apps")
             case .developer: DeveloperView(model: model).navigationTitle("Developer")
             case .projects: ProjectsView(model: model).navigationTitle("Projects")
             case .mobile: MobilePackView(model: model).navigationTitle("Mobile")
             case .quarantine: QuarantineView(model: model).navigationTitle("Quarantine")
             case .growth: GrowthView(model: model).navigationTitle("Growth")
+            case .activity: ActivityView(model: model).navigationTitle(AppTab.activity.title)
             }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(Theme.text)
+            .background(Theme.bg)
+            .safeAreaInset(edge: .bottom, spacing: 0) { MessageBar(model: model) }
         }
+        .tint(Theme.accent)
+        .toolbarBackground(Theme.surface, for: .windowToolbar)
+        .quickLookPreview($model.previewURL, in: model.previewURLs)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { model.back() } label: { Image(systemName: "chevron.left") }
@@ -103,22 +113,6 @@ struct ContentView: View {
                     .help("Refresh")
                     .disabled(model.refreshing)
                     .accessibilityIdentifier("refresh")
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if let msg = model.cleanMessage {
-                HStack {
-                    Text(msg).accessibilityIdentifier("clean-message")
-                    Spacer()
-                    if model.cleanNeedsPermission {
-                        Button("Grant Permission…") { NSWorkspace.shared.open(FullDiskAccessBanner.settingsURL) }
-                            .accessibilityIdentifier("grant-permission")
-                    }
-                    Button("Undo…") { model.reloadQuarantine(); model.tab = .quarantine }
-                    Button { model.cleanMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
-                }
-                .padding(10)
-                .background(.thickMaterial)
             }
         }
         .onChange(of: model.cleanPlan != nil || model.smallerItems != nil) { _, sheet in
@@ -154,25 +148,61 @@ struct ContentView: View {
     }
 }
 
-/// One-time banner shown when folders came back permission-denied.
+/// Result of the last action, or progress while one runs.
+struct MessageBar: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if model.busy != nil || model.cleanMessage != nil {
+            HStack(spacing: 8) {
+                if let busy = model.busy {
+                    ProgressView().controlSize(.small)
+                    Text(busy).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                } else if let msg = model.cleanMessage {
+                    let failed = msg.localizedCaseInsensitiveContains("failed") || msg.localizedCaseInsensitiveContains("could not")
+                    Image(systemName: failed ? "exclamationmark.triangle" : "checkmark.circle")
+                        .foregroundStyle(failed ? Theme.warningText : Theme.successText).accessibilityHidden(true)
+                    Text(msg).lineLimit(3).textSelection(.enabled).accessibilityIdentifier("clean-message")
+                    Spacer()
+                    if model.cleanNeedsPermission {
+                        Button("Grant Permission…") { model.openDiskAccessSettings() }.buttonStyle(.themed(.normal, small: true))
+                            .accessibilityIdentifier("grant-permission")
+                    }
+                    Button { model.cleanMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.themed(.ghost, small: true))
+                        .accessibilityLabel("Dismiss")
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(Theme.raised)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.borderStrong).frame(height: 1) }
+        }
+    }
+}
+
+/// Shown while Full Disk Access is off and folders could not be sized.
 struct FullDiskAccessBanner: View {
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
-    let count: Int
+    let model: AppModel
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "lock.fill").foregroundStyle(.orange)
-            Text("\(count) folders need Full Disk Access to be sized. They show as Restricted.")
-                .font(.callout)
+        HStack(spacing: 8) {
+            WarningLabel(text: model.askedForAccess ? "Turned it on? Relaunch DiskLens so macOS applies it."
+                                                    : model.restrictedCount == 1 ? "1 folder needs Full Disk Access to be sized"
+                                                    : "\(model.restrictedCount) folders need Full Disk Access to be sized")
             Spacer()
-            Button("Open Full Disk Access Settings") {
-                NSWorkspace.shared.open(Self.settingsURL)
+            if model.askedForAccess {
+                Button("Relaunch") { model.relaunch() }.buttonStyle(.themed(.primary, small: true))
             }
-            Button("Dismiss", action: dismiss).buttonStyle(.borderless)
+            Button("Grant Permission…") { model.openDiskAccessSettings() }.buttonStyle(.themed(.normal, small: true))
+            Button("Dismiss", action: dismiss).buttonStyle(.themed(.ghost, small: true))
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.orange.opacity(0.12))
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.warningTint)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.warningBorder).frame(height: 1) }
         .accessibilityIdentifier("fda-banner")
     }
 }

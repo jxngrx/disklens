@@ -1,4 +1,5 @@
 import DiskLensCore
+import QuickLook
 import SwiftUI
 
 struct BreadcrumbBar: View {
@@ -7,26 +8,27 @@ struct BreadcrumbBar: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(model.crumbs.enumerated()), id: \.element.id) { i, c in
-                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
+                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.text2) }
                 Button(c.name) { model.jump(to: c.id) }
                     .buttonStyle(.plain)
                     .fontWeight(i == model.crumbs.count - 1 ? .semibold : .regular)
-                    .foregroundStyle(i == model.crumbs.count - 1 ? .primary : .secondary)
+                    .foregroundStyle(i == model.crumbs.count - 1 ? Theme.text : Theme.text2)
                     .accessibilityIdentifier("crumb-\(c.name)")
             }
             Spacer()
             if let n = model.crumbs.last {
-                Text(sizeLabel(n)).monospacedDigit().foregroundStyle(.secondary)
+                Text(sizeLabel(n)).fontWeight(.semibold).monospacedDigit()
                     .accessibilityIdentifier("current-size")
             }
         }
+        .font(.system(size: 12))
         .lineLimit(1)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
 }
 
-/// Same children as the treemap, sorted by size, for keyboard and accessibility users.
+/// Tabs, plus (on Files) the same children as the treemap, sorted by size, for keyboard and accessibility users.
 struct SidebarList: View {
     @Bindable var model: AppModel
 
@@ -34,62 +36,100 @@ struct SidebarList: View {
         List {
             Section {
                 ForEach(AppTab.allCases) { t in
+                    let on = model.tab == t
                     Button { model.tab = t; if t == .quarantine { model.reloadQuarantine() } } label: {
-                        Label(t.title, systemImage: t.icon)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 10) {
+                            Image(systemName: t.icon).frame(width: 18).foregroundStyle(on ? Theme.accentText : Theme.text2)
+                            Text(t.title).fontWeight(on ? .semibold : .medium).foregroundStyle(on ? Theme.accentText : Theme.text)
+                            Spacer()
+                            if t == .quarantine, !model.quarantineItems.isEmpty { CountPill(count: model.quarantineItems.count) }
+                        }
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(model.tab == t ? Color.accentColor.opacity(0.25) : nil)
+                    .listRowBackground(highlight(on ? Theme.accentTint : .clear))
+                    .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("tab-\(t.rawValue)")
                 }
             }
             if model.tab == .files {
-            Section("Folders") {
-            ForEach(model.children.filter { $0.totalBytes > 0 || $0.kind == .restricted }) { n in
-                Button { if n.isDirectory { model.open(n.id) } } label: {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(Category.of(n).color).frame(width: 10, height: 10)
-                        Text(n.name).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(sizeLabel(n)).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
+                Section("Folders") {
+                    ForEach(model.children.filter { $0.totalBytes > 0 || $0.kind == .restricted }) { row($0) }
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(model.hovered?.node?.id == n.id ? Color.accentColor.opacity(0.2) : nil)
-                .accessibilityIdentifier("row-\(n.name)")
-            }
-            }
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(Theme.raised)
+        .onAppear { model.reloadQuarantine() }
+    }
+
+    func highlight(_ c: Color) -> some View { RoundedRectangle(cornerRadius: 6).fill(c).padding(.horizontal, 10) }
+
+    func row(_ n: NodeInfo) -> some View {
+        let rule = n.ruleID == 0 ? nil : model.rules.rule(id: n.ruleID)
+        return Button { model.activate(Box(node: n, rect: .zero, category: .file)) } label: {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 3).fill(Category.of(n, ruleEcosystem: rule?.ecosystem).color).frame(width: 10, height: 10)
+                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.preview))
+                Text(n.name).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if n.kind == .file { Image(systemName: "eye").font(.system(size: 10)).foregroundStyle(Theme.text2).accessibilityLabel("Preview") }
+                Text(sizeLabel(n)).font(.system(size: 11)).monospacedDigit().foregroundStyle(Theme.text2)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.text)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { NodeMenu(model: model, node: n, rule: rule) }
+        .help(n.kind == .file ? "Preview \(n.name)" : n.name)
+        .listRowBackground(highlight(model.hovered?.node?.id == n.id || model.selected == n.id ? Theme.hover : .clear))
+        .accessibilityIdentifier("row-\(n.name)")
     }
 }
 
+/// Items without a box of their own: small folders and files, or the files folded into "N other files".
 struct SmallerItemsSheet: View {
     let model: AppModel
-    let items: [NodeInfo]
+    let items: [SheetRow]
+    @State private var preview: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(items.count) smaller items").font(.headline).padding()
-            List(items) { n in
-                Button {
-                    model.smallerItems = nil
-                    if n.isDirectory { model.open(n.id) }
-                } label: {
-                    HStack {
-                        Text(n.name).lineLimit(1)
-                        Spacer()
-                        Text(sizeLabel(n)).monospacedDigit().foregroundStyle(.secondary)
+            Text("\(items.count) smaller items").font(.system(size: 15, weight: .bold)).padding(.horizontal, 20).padding(.vertical, 14)
+            Divider()
+            if items.isEmpty {
+                EmptyState(icon: "doc", title: "No files left here")
+            } else {
+                List(items) { r in
+                    let isFolder = r.node?.isDirectory == true
+                    Button {
+                        if isFolder, let n = r.node { model.smallerItems = nil; model.open(n.id) } else { preview = URL(fileURLWithPath: r.path) }
+                    } label: {
+                        HStack {
+                            Image(systemName: isFolder ? "folder" : "eye").frame(width: 18).foregroundStyle(Theme.text2)
+                            Text(r.name).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(r.size).monospacedDigit().foregroundStyle(Theme.text2)
+                        }
+                        .font(.system(size: 12))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help(isFolder ? "Open folder" : "Preview")
                 }
-                .buttonStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
-            HStack { Spacer(); Button("Done") { model.smallerItems = nil }.keyboardShortcut(.defaultAction) }.padding()
+            Divider()
+            HStack { Spacer(); Button("Done") { model.smallerItems = nil }.buttonStyle(.themed(.primary)).keyboardShortcut(.cancelAction) }
+                .padding(.horizontal, 20).padding(.vertical, 12).background(Theme.raised)
         }
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface)
         .frame(width: 460, height: 420)
+        .quickLookPreview($preview, in: items.filter { $0.node?.isDirectory != true }.map { URL(fileURLWithPath: $0.path) })
     }
 }
 
@@ -103,14 +143,15 @@ struct LegendBar: View {
             row(labels: false)
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.text2)
     }
 
     func row(labels: Bool) -> some View {
         HStack(spacing: labels ? 12 : 6) {
             ForEach(Self.shown, id: \.self) { c in
                 HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 2).fill(c.color).frame(width: 9, height: 9)
+                    RoundedRectangle(cornerRadius: 3).fill(c.color).frame(width: 9, height: 9)
+                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.preview))
                     if labels { Text(c.label).fixedSize() }
                 }
                 .help(c.label)

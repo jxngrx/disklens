@@ -51,6 +51,7 @@ enum SelfTest {
             while model.scanning { try? await Task.sleep(for: .milliseconds(50)) }
             var failures: [String] = []
             @MainActor func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { failures.append(what) } }
+            print("INFO disk access \(model.diskAccess), restricted folders \(model.restrictedCount)")
             @MainActor func crumbNames() -> [String] { model.crumbs.map(\.name) }
 
             // Every box's centre opens that exact folder.
@@ -79,32 +80,49 @@ enum SelfTest {
                 model.up()
                 check(crumbNames() == [rootName] + path.dropLast(), "parent (⌘↑)")
             }
-            // Clean + restore flow, only on fixtures with a fixture quarantine.
+            // Clean flow: fixtures only, for real (dry-run deletes nothing).
             let root = model.store.rootPath
-            if root.contains("/disklens-fixtures/"), model.cleaner.quarantine.root.path.contains("/disklens-fixtures/"),
-               model.cleaner.runner.dryRun,
+            if root.contains("/disklens-fixtures/"), !model.cleaner.runner.dryRun,
                let id = model.store.find(path: root + "/Projects/web-shop/node_modules") {
                 let n = model.store.node(id)
                 check(n.ruleID == model.rules.artifactRule.id, "node_modules tagged as artifact")
                 let before = model.store.node(.root).totalBytes
-                model.requestClean([n])
-                check(model.cleanPlan?.count == 1 && model.cleanPlan?.first?.rule.quarantinable == true, "confirm sheet plan")
-                // Something outside the rules is refused.
-                model.cleanPlan = nil
                 model.requestClean([model.store.node(model.store.find(path: root + "/Projects/web-shop")!)])
-                check(model.cleanPlan == nil && model.cleanMessage?.hasPrefix("Not cleanable") == true, "project folder refused")
+                check(model.cleanPlan == nil && model.cleanMessage?.hasPrefix("Nothing to clean") == true, "project folder refused")
                 model.requestClean([n])
+                check(model.cleanPlan?.count == 1, "confirm sheet plan")
                 model.performClean()
-                check(!FileManager.default.fileExists(atPath: root + "/Projects/web-shop/node_modules"), "node_modules moved out")
-                check(model.store.node(.root).totalBytes == before - n.totalBytes, "tree subtracted instantly")
-                check(model.quarantineItems.count == 1, "one quarantine item")
-                if let item = model.quarantineItems.first { model.restore(item) }
-                check(FileManager.default.fileExists(atPath: root + "/Projects/web-shop/node_modules/react/index.js"), "restored on disk")
-                for _ in 0..<40 where model.store.find(path: root + "/Projects/web-shop/node_modules") == nil {
-                    try? await Task.sleep(for: .milliseconds(50))
-                }
-                try? await Task.sleep(for: .milliseconds(200))
-                check(model.store.node(.root).totalBytes == before, "tree size back after restore rescan")
+                await model.cleanTask?.value
+                check(!FileManager.default.fileExists(atPath: root + "/Projects/web-shop/node_modules"), "node_modules deleted")
+                check(FileManager.default.fileExists(atPath: root + "/Projects/web-shop/package.json"), "source files kept")
+                check(model.store.node(.root).totalBytes == before - n.totalBytes, "tree subtracted")
+                for _ in 0..<100 where model.devIndex?.version != model.store.version { try? await Task.sleep(for: .milliseconds(50)) }
+                let listed = (model.devIndex?.projects ?? []).flatMap(\.artifacts).map(\.path)
+                check(!listed.isEmpty && !listed.contains(root + "/Projects/web-shop/node_modules"), "cleaned item gone from project lists")
+                // Deleted behind the app's back: gone after opening the folder, not a "not found" error later.
+                try? FileManager.default.removeItem(atPath: root + "/Projects/web-shop/.next")
+                model.jump(to: .root)
+                model.jump(to: model.store.find(path: root + "/Projects/web-shop")!)
+                for _ in 0..<100 where model.store.find(path: root + "/Projects/web-shop/.next") != nil { try? await Task.sleep(for: .milliseconds(50)) }
+                check(model.store.find(path: root + "/Projects/web-shop/.next") == nil, "outside deletion picked up")
+            }
+            // Memory & CPU tab: quit a throwaway process, and an app that was not already open.
+            @MainActor func quits(_ find: (ProcessGroup) -> Bool, _ what: String) async {
+                guard let g = Processes.sample().groups.first(where: find) else { return check(false, "\(what) listed") }
+                model.quit(g, force: false)
+                while model.busy != nil { try? await Task.sleep(for: .milliseconds(50)) }
+                check(Processes.alive(g.quittable).isEmpty && model.cleanMessage == "Quit \(g.name).", "\(what) quit")
+            }
+            let burner = Process()
+            burner.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+            burner.standardOutput = FileHandle.nullDevice
+            try? burner.run()
+            await quits({ $0.quittable.contains { $0.pid == burner.processIdentifier } }, "process")
+            let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+            if NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.calculator").isEmpty,
+               (try? await NSWorkspace.shared.openApplication(at: calculator, configuration: .init())) != nil {
+                try? await Task.sleep(for: .seconds(1))
+                await quits({ $0.path == calculator.path }, "app")
             }
             print(failures.isEmpty ? "SELFTEST OK" : "SELFTEST FAILED \(failures.count)")
             fflush(stdout)

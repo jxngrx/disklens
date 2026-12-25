@@ -180,7 +180,7 @@ public final class TreeStore: @unchecked Sendable {
                 ownFiles[Int(k)] = 1; fileCount[Int(k)] = 1
             }
             if listing.otherCount > 0 {
-                let k = append(name: "\(listing.otherCount) other files", parent: id, kind: .otherFiles,
+                let k = append(name: listing.otherCount == 1 ? "1 other file" : "\(listing.otherCount) other files", parent: id, kind: .otherFiles,
                                state: .complete, modified: 0)
                 ownBytes[Int(k)] = listing.otherBytes; totalBytes[Int(k)] = listing.otherBytes
                 ownFiles[Int(k)] = listing.otherCount; fileCount[Int(k)] = listing.otherCount

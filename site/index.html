@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DiskLens – see where your disk went</title>
-<meta name="description" content="DiskLens maps your whole Mac as a zoomable treemap and safely clears Xcode, node_modules, Docker and mobile-dev junk, with an undo window.">
-<meta name="theme-color" content="#0a0b0d">
+<meta name="description" content="DiskLens maps your whole Mac as a zoomable treemap clears Xcode, node_modules, Docker and mobile-dev junk, and shows which apps are eating your memory and CPU.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FFF7F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0A14" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="DiskLens – see where your disk went">
-<meta property="og:description" content="A treemap of your whole Mac. Clean developer junk with an undo window.">
-<meta property="og:image" content="img/map.webp">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23d4f24a' stroke-width='3'/%3E%3Cpath d='M21 21l7 7' stroke='%23d4f24a' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta property="og:description" content="A treemap of your whole Mac. Clear developer junk and see what is eating your memory.">
+<meta property="og:image" content="https://disklens.jxngrx.com/img/map-dark.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23B81E68' stroke-width='3'/%3E%3Cpath d='M21 21l7 7' stroke='%23B81E68' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
@@ -24,6 +26,7 @@
   </a>
   <div class="nav-links">
     <a href="#tour">Tour</a>
+    <a href="#features">Features</a>
     <a href="#safe">Safety</a>
     <a href="https://github.com/jxngrx/disklens">GitHub</a>
     <a class="pill" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download</a>
@@ -38,10 +41,10 @@
   </div>
   <div class="hero-copy">
     <h1>See where<br>your disk <em>went.</em></h1>
-    <p>A treemap of your whole Mac, built for developers. Find the 40&nbsp;GB of DerivedData, clear it, and undo if you change your mind.</p>
+    <p>A treemap of your whole Mac, built for developers. Find the 40&nbsp;GB of DerivedData, clear it, and see which app is eating your memory.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/jxngrx/disklens/releases/latest/download/DiskLens.dmg">Download for macOS</a>
-      <span class="meta">Free · macOS 14+ · auto-updates</span>
+      <span class="meta">macOS 14+ · light and dark · updates itself</span>
     </div>
   </div>
   <div class="hint" id="hint">Move the lens</div>
@@ -51,27 +54,41 @@
   <div class="sticky">
     <div class="stage">
       <div class="win" id="win">
-        <img class="shot on" data-i="0" src="img/map.webp" width="1280" height="800" alt="DiskLens treemap of a 230 GB disk">
-        <img class="shot" data-i="1" src="img/clean.webp" width="1050" height="800" alt="Clean confirmation sheet listing what will be removed">
-        <img class="shot" data-i="2" src="img/growth.webp" width="1280" height="800" alt="Growth timeline of disk usage">
+        <picture class="shot on" data-i="0"><source srcset="img/map-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/map-light.webp" width="1600" height="1004" alt="DiskLens treemap: every folder is a box sized by the space it takes"></picture>
+        <picture class="shot" data-i="1"><source srcset="img/clean-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/clean-light.webp" width="1600" height="1004" alt="Clean sheet naming the folder, its size, and that it is deleted permanently"></picture>
+        <picture class="shot" data-i="2"><source srcset="img/activity-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/activity-light.webp" width="1600" height="1004" alt="Memory and CPU tab listing the heaviest apps and processes with a Quit button"></picture>
+        <picture class="shot" data-i="3"><source srcset="img/growth-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/growth-light.webp" width="1600" height="1004" alt="Growth chart of used and free disk space"></picture>
       </div>
     </div>
     <ol class="steps" id="steps">
-      <li class="on" data-i="0"><h2>Everything, in one map.</h2><p>Every folder is a box sized by what it really takes. First boxes appear in under a second; a million files in about twelve.</p></li>
-      <li data-i="1"><h2>Confirm before it goes.</h2><p>Each cleanup rule shows exactly what it removes and how much it frees. Nothing runs until you say so.</p></li>
-      <li data-i="2"><h2>Watch what grows.</h2><p>A timeline shows which folders ballooned this week, so the next surprise is not a full disk.</p></li>
+      <li class="on" data-i="0"><h2>Everything, in one map.</h2><p>Every folder is a box sized by the space it really takes. Click to go in, and click a file to preview it.</p></li>
+      <li data-i="1"><h2>See it before it goes.</h2><p>Each cleanup names the exact folder, its size and how it comes back. Nothing runs until you confirm.</p></li>
+      <li data-i="2"><h2>Find what is slowing you down.</h2><p>The heaviest apps and processes, live. Helpers are counted under their app, and each <code>node</code> shows its folder. Quit any of them from here.</p></li>
+      <li data-i="3"><h2>Watch it fill up.</h2><p>A chart of used and free space over time, so the next full disk is not a surprise.</p></li>
     </ol>
     <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
   </div>
 </section>
 
+<section class="facts" id="features">
+  <h2>What else it does.</h2>
+  <dl>
+    <div><dt>Quick preview.</dt><dd>Press Space on a video, photo or document to see it in Quick Look before you decide.</dd></div>
+    <div><dt>Projects.</dt><dd>Lists each repo with what its build folders cost and when you last worked on it.</dd></div>
+    <div><dt>Whole apps, gone.</dt><dd>Uninstall an app together with the caches and support files it leaves behind.</dd></div>
+    <div><dt>Mobile kits.</dt><dd>Finds simulator runtimes, Android emulators, system images and NDKs, and marks the ones in use.</dd></div>
+    <div><dt>Knows dev junk.</dt><dd>DerivedData, node_modules, Gradle, Pods, Cargo, Docker and more, each with its own rule.</dd></div>
+    <div><dt>In the menu bar.</dt><dd>Your free space, always in sight.</dd></div>
+  </dl>
+</section>
+
 <section class="facts" id="safe">
   <h2>Careful by default.</h2>
   <dl>
-    <div><dt>No root, ever.</dt><dd>It never asks for sudo and never touches your source files.</dd></div>
-    <div><dt>Undo window.</dt><dd>Cleaned items wait in quarantine. Restore any of them with one click.</dd></div>
-    <div><dt>Knows dev junk.</dt><dd>DerivedData, simulators, node_modules, Gradle, Pods, Cargo, Docker and more, each with its own rule.</dd></div>
-    <div><dt>Stays current.</dt><dd>Live updates from FSEvents. A menu bar readout keeps your free space in sight.</dd></div>
+    <div><dt>Cleaning is permanent.</dt><dd>It frees space right away and cannot be undone, so DiskLens says so on every item and waits for your click.</dd></div>
+    <div><dt>Only known junk.</dt><dd>Clean works only on folders that match a rule, checked again right before deleting. Your source files never match.</dd></div>
+    <div><dt>Clear labels.</dt><dd>Safe, Rebuildable or Caution, with a note on what brings each one back.</dd></div>
+    <div><dt>No password to clean.</dt><dd>macOS may ask for one only when you uninstall an app that needs an administrator.</dd></div>
   </dl>
 </section>
 
