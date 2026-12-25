@@ -382,13 +382,13 @@ struct QuarantineView: View {
                         }
                         Spacer()
                         Text(formatBytes(item.bytes)).fontWeight(.semibold).monospacedDigit()
-                        // Pro: one-button reinstall from the project's lockfile.
+                        // One-button reinstall from the project's lockfile.
                         if item.ruleID == model.rules.artifactRule.id,
                            let project = model.rules.projectOwning(artifact: item.originalPath) ?? Optional((item.originalPath as NSString).deletingLastPathComponent),
                            let cmd = Projects.restoreCommand(project) {
                             Button(cmd.joined(separator: " ")) { model.reinstall(project: project) }.buttonStyle(.themed(.normal, small: true))
                                 .help("Reinstall dependencies from the lockfile instead of restoring the old copy")
-                                .disabled(!License.proEnabled || model.busy != nil)
+                                .disabled(model.busy != nil)
                         }
                         Button("Restore") { model.restore(item) }.buttonStyle(.themed(.normal, small: true))
                             .accessibilityIdentifier("restore-\((item.originalPath as NSString).lastPathComponent)")

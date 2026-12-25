@@ -119,8 +119,7 @@ Reclaimable and Last worked on. Footer total and "Clean Selected…".
 
 ### Mobile
 Android emulators, system images, NDKs and iOS simulator runtimes as boxes or grouped rows.
-Rows show a safety badge, "In use by …" in a warning colour, size and "Remove…". A small "PRO"
-pill appears when the trial has ended.
+Rows show a safety badge, "In use by …" in a warning colour, size and "Remove…".
 
 ### Quarantine
 Boxes, or rows with name, original path, date, size, an optional reinstall button and "Restore".
@@ -136,7 +135,7 @@ Line chart (Swift Charts) of Used and Free GB over time. Empty state when there 
 - **Smaller items sheet** (460 x 420): plain list of names and sizes.
 - **Loader:** a rounded square like the app icon, with a white ring and rotating wedge on a
   blue gradient.
-- **Settings:** License and Background tabs, plain forms.
+- **Settings:** one plain form.
 - **Menu bar menu, alerts and confirmation dialogs** are drawn by macOS. Do not restyle them.
 
 ## 5. Meanings colour must carry

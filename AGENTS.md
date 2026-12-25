@@ -90,7 +90,6 @@ xcodegen generate                       # brew install xcodegen
   It updates after user actions and via the Refresh button. Only the CLI daemon stays live.
 - Changing the `Snapshot` record layout requires bumping `Snapshot.version`.
 - The treemap is one SwiftUI `Canvas`, not a view per box.
-- Pro licensing (`App/Clean/License.swift`) is a local stub.
 
 ## Adding a cleanup rule
 

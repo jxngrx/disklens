@@ -14,10 +14,6 @@ struct MobilePackView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(title: "Mobile", subtitle: "Emulators, system images, NDKs and simulator runtimes. Items in use are protected.") {
-                if !License.proEnabled {
-                    Text("PRO").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accentText).padding(.horizontal, 6).padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.accentText)).help("Your trial has ended. Activate a license in Settings.")
-                }
                 ViewModePicker()
                 HeroNumber(value: formatBytes((items ?? []).reduce(0) { $0 + $1.bytes }), label: "total")
             }
@@ -27,7 +23,7 @@ struct MobilePackView: View {
                 BoxesView(items: items.map { i in
                     BoxItem(id: i.id, title: i.name, subtitle: i.inUse ? "in use" : "", bytes: i.bytes,
                             color: (i.kind == .simRuntime || i.kind == .unavailableSimulators ? Category.apple : .android).color,
-                            path: i.path, clean: i.inUse || !License.proEnabled ? nil : { confirm = i })
+                            path: i.path, clean: i.inUse ? nil : { confirm = i })
                 })
             } else if let items {
                 List {
@@ -82,7 +78,7 @@ struct MobilePackView: View {
             }
             Spacer()
             Text(formatBytes(i.bytes)).fontWeight(.semibold).monospacedDigit()
-            Button("Remove…") { confirm = i }.buttonStyle(.themed(.normal, small: true)).disabled(i.inUse || !License.proEnabled || model.busy != nil)
+            Button("Remove…") { confirm = i }.buttonStyle(.themed(.normal, small: true)).disabled(i.inUse || model.busy != nil)
         }
         .padding(.vertical, 4)
     }
