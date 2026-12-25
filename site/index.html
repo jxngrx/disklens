@@ -13,7 +13,7 @@
 <meta property="og:title" content="DiskLens – see where your disk went">
 <meta property="og:description" content="A treemap of your whole Mac. Clear developer junk and see what is eating your memory.">
 <meta property="og:image" content="https://disklens.jxngrx.com/img/map-dark.webp">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23B81E68' stroke-width='3'/%3E%3Cpath d='M21 21l7 7' stroke='%23B81E68' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="img/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -23,12 +23,13 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="lens" viewBox="0 0 32 32"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M21 21l7 7" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"/></symbol>
+  <symbol id="logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12.2" fill="none" stroke="currentColor" stroke-width="3.1"/><path d="M16 16L15 3.7A12.3 12.3 0 0 1 27.6 11.8z" fill="currentColor"/></symbol>
   <symbol id="cursor" viewBox="0 0 24 24"><path d="M4 3l16 7-7 2.6L10 20z" fill="currentColor" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
 <header class="top" id="nav">
-  <a class="brand" href="#top"><svg width="30" height="30" aria-hidden="true"><use href="#lens"/></svg><span>DiskLens <small>by DNLabs</small></span></a>
+  <a class="brand" href="#top"><img src="img/icon.png" width="34" height="34" alt=""><span>DiskLens <small>by DNLabs</small></span></a>
   <nav class="links" id="links" aria-label="Main">
     <a href="#map">Map</a><a href="#clean">Clean</a><a href="#watch">Watch</a><a href="#features">Features</a><a href="#safe">Safety</a>
   </nav>
@@ -114,7 +115,7 @@
 
 <section class="pin fold-pin" data-p="pin">
   <div class="hold">
-    <div class="folder" id="folder" aria-hidden="true"><div class="back"></div><div class="flap"><svg><use href="#lens"/></svg></div></div>
+    <div class="folder" id="folder" aria-hidden="true"><div class="back"></div><div class="flap"><svg><use href="#logo"/></svg></div></div>
     <div class="fold-copy"><p class="count"><span id="count">0</span> GB</p><h3>All the junk, found in one pass.</h3></div>
     <p class="note">Example disk</p>
   </div>
@@ -151,7 +152,7 @@
     <div class="ring r1"><b style="--c:var(--apple)"></b></div>
     <div class="ring r2"><b style="--c:var(--node)"></b><b style="--c:var(--rust)"></b></div>
     <div class="ring r3"><b style="--c:var(--other)"></b><b style="--c:var(--media)"></b><b style="--c:var(--android)"></b></div>
-    <div class="core"><svg><use href="#lens"/></svg></div>
+    <div class="core"><svg><use href="#logo"/></svg></div>
   </div>
 </section>
 
@@ -163,7 +164,7 @@
     <li><div class="art a2" aria-hidden="true"><i></i><i></i><i></i><i></i></div><h3>Projects</h3><p>Every repo, what its build folders cost, and when you last worked on it.</p></li>
     <li><div class="art a3" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h3>App removal</h3><p>Uninstall an app together with the caches and support files it leaves behind.</p></li>
     <li><div class="art a4" aria-hidden="true"><i></i><i></i></div><h3>Mobile kits</h3><p>Finds simulator runtimes, emulators, system images and NDKs, and marks the ones in use.</p></li>
-    <li><div class="art a5" aria-hidden="true"><i><svg><use href="#lens"/></svg>42 GB</i></div><h3>Menu bar</h3><p>Your free space, always in sight.</p></li>
+    <li><div class="art a5" aria-hidden="true"><i><svg><use href="#logo"/></svg>42 GB</i></div><h3>Menu bar</h3><p>Your free space, always in sight.</p></li>
     <li><div class="art a6" aria-hidden="true"><i></i><i></i></div><h3>Light and dark</h3><p>Two full themes that follow your Mac.</p></li>
   </ul>
 </section>
@@ -194,7 +195,7 @@
       <div><b>Project</b><a href="https://github.com/jxngrx/disklens">GitHub</a><a href="https://github.com/jxngrx/disklens/releases">Releases</a><a href="https://github.com/jxngrx/disklens/issues">Report a problem</a></div>
       <div><b>DNLabs</b><a href="https://jxngrx.com" rel="me">jxngrx.com</a><a href="https://x.com/jxngrx" rel="me">X</a><a href="https://github.com/jxngrx" rel="me">GitHub</a></div>
     </div>
-    <p class="legal"><span class="brand"><svg width="24" height="24" aria-hidden="true"><use href="#lens"/></svg>DiskLens</span><span>© 2026 DNLabs. DiskLens is a DNLabs product.</span></p>
+    <p class="legal"><span class="brand"><img src="img/icon.png" width="28" height="28" alt="">DiskLens</span><span>© 2026 DNLabs. DiskLens is a DNLabs product.</span></p>
   </footer>
 </div>
 
