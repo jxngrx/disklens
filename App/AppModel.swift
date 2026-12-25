@@ -18,11 +18,13 @@ struct Box: Identifiable {
 
 /// Main-window sections; everything except Files replaces the treemap instead of opening a popup.
 enum AppTab: String, CaseIterable, Identifiable {
-    case apps, files, developer, projects, mobile, quarantine, growth, activity
+    case overview, files, apps, developer, projects, mobile, clutter, quarantine, growth, activity
     var id: String { rawValue }
     var title: String { self == .activity ? "Memory & CPU" : rawValue.capitalized }
     var icon: String {
         switch self {
+        case .overview: "gauge.with.dots.needle.67percent"
+        case .clutter: "tray.full"
         case .apps: "square.grid.3x3"
         case .files: "square.grid.2x2"
         case .developer: "hammer"
@@ -63,6 +65,8 @@ final class AppModel {
     var scanner: DiskScanner { index.scanner }
     let rules: RuleSet
     let cleaner: Cleaner
+    /// Folder that `~` means: the real home, or a fixture.
+    let home: String
     var store: TreeStore { scanner.store }
 
     private(set) var current: NodeID = .root
@@ -104,8 +108,9 @@ final class AppModel {
         guard !diskAccess, let m = cleanMessage?.lowercased() else { return false }
         return m.contains("permission") || m.contains("not permitted")
     }
-    var tab: AppTab = UserDefaults.standard.string(forKey: "scanRoot") == nil ? .apps : .files
+    var tab: AppTab = UserDefaults.standard.string(forKey: "scanRoot") == nil ? .overview : .files
     let appsState = AppsState()
+    let clutter = ClutterState()
     private(set) var devIndex: DevIndex?
     private(set) var devLoading = false
     var quarantineItems: [QuarantineItem] = []
@@ -118,7 +123,7 @@ final class AppModel {
     /// `-quarantineRoot` moves the quarantine, `-dryRun YES` only logs tool commands.
     init(rootPath: String) {
         let d = UserDefaults.standard
-        let home = d.string(forKey: "rulesHome") ?? NSHomeDirectory()
+        home = d.string(forKey: "rulesHome") ?? NSHomeDirectory()
         rules = (try? RuleSet(home: home)) ?? .default
         let qRoot = d.string(forKey: "quarantineRoot").map { URL(fileURLWithPath: $0) } ?? Quarantine.defaultRoot
         let days = d.integer(forKey: "retentionDays")
@@ -376,6 +381,7 @@ final class AppModel {
             if let a = appsState.selected { appsState.select(a, model: self) }
             return
         }
+        if tab == .clutter { return clutter.load(self, force: true) }
         guard !refreshing else { return }
         refreshing = true
         let (scanner, index) = (self.scanner, self.index)
@@ -683,6 +689,22 @@ final class AppModel {
             busy = nil
             reloadQuarantine()
         }
+    }
+
+    /// Moves files picked on the Clutter tab to the Trash. `Clutter.trash` checks each one again first.
+    func trashClutter(_ picked: Set<String>, from groups: [ClutterGroup], bytes: UInt64) async {
+        guard busy == nil, !picked.isEmpty else { return }
+        guard !cleaner.runner.dryRun else { cleanMessage = "Dry run: \(picked.count) items were not moved."; return }
+        cleanMessage = nil
+        busy = "Moving \(picked.count) items to the Trash…"
+        let home = self.home
+        let out = await Task.detached(priority: .userInitiated) { Clutter.trash(picked, from: groups, home: home) }.value
+        for p in out.removed { if let id = store.find(path: p) { store.remove(id) } }
+        busy = nil
+        cleanMessage = out.failed.isEmpty
+            ? "Moved \(out.removed.count) items to the Trash. Empty it to free up to \(formatBytes(bytes))."
+            : "Moved \(out.removed.count) items to the Trash. Failed: \(out.failed.count) (changed, protected or no permission)."
+        treeChanged()
     }
 
     func moveToTrash(_ n: NodeInfo) {

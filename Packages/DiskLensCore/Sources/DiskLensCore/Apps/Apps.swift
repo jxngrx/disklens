@@ -130,7 +130,7 @@ public enum Uninstaller {
     public static func isAllowed(_ path: String, home: String = NSHomeDirectory(), appRoots: [String]? = nil,
                                  cacheDirs: [String]? = nil) -> Bool {
         guard path.hasPrefix("/"), !path.contains("/../"), !path.hasSuffix("/..") else { return false }
-        if path.contains("/Mobile Documents/") || path.contains("/CloudStorage/") { return false }
+        if Protect.reason(path, home: home) != nil { return false }
         func depth(below root: String) -> Int? {
             guard path.hasPrefix(root + "/") else { return nil }
             return path.dropFirst(root.count + 1).split(separator: "/").count

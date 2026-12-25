@@ -45,7 +45,7 @@ final class AppsState {
             await MainActor.run {
                 guard self.selected?.id == app.id else { return }
                 self.leftovers = left
-                self.picked = Set(left.map(\.path))
+                self.picked = Set(left.map(\.path).filter { Protect.reason($0) == nil })
             }
         }
     }
@@ -206,8 +206,9 @@ struct AppsView: View {
                     Text("App and \(left.count) related \(left.count == 1 ? "item" : "items")").font(.headline)
                     Spacer()
                     if !left.isEmpty {
-                        Button(state.picked.count == left.count ? "Deselect all" : "Select all") {
-                            state.picked = state.picked.count == left.count ? [] : Set(left.map(\.path))
+                        let allowed = Set(left.map(\.path).filter { Protect.reason($0) == nil })
+                        Button(state.picked == allowed ? "Deselect all" : "Select all") {
+                            state.picked = state.picked == allowed ? [] : allowed
                         }.buttonStyle(.themed(.ghost, small: true))
                     }
                 }
@@ -222,11 +223,14 @@ struct AppsView: View {
                         HStack {
                             Toggle("", isOn: Binding(get: { state.picked.contains(l.path) },
                                                      set: { if $0 { state.picked.insert(l.path) } else { state.picked.remove(l.path) } }))
-                                .labelsHidden()
+                                .labelsHidden().disabled(Protect.reason(l.path) != nil)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text((l.path as NSString).lastPathComponent).fontWeight(.medium).lineLimit(1)
                                 Text((l.path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(Theme.text2)
                                     .lineLimit(1).truncationMode(.middle)
+                                if let why = Protect.reason(l.path) {
+                                    Label("Kept: \(why.lowercased())", systemImage: "lock.shield").font(.caption).foregroundStyle(Theme.warningText)
+                                }
                             }
                             Spacer()
                             Text(formatBytes(l.bytes)).monospacedDigit().foregroundStyle(Theme.text2)

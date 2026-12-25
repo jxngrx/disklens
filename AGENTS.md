@@ -40,6 +40,7 @@ xcodegen generate                       # brew install xcodegen
 | `.../Cleaner/` | `Cleaner`, `CommandRunner`, `Quarantine`, `KeepFreePolicy`, `History`, `MobilePack` |
 | `.../Activity/` | `Processes`: running apps and processes, memory and CPU, safe quit |
 | `.../Apps/` | Installed apps, leftovers, `Uninstaller` |
+| `.../Clutter/` | `Protect` (personal data nothing may remove), `Clutter`: leftovers of removed apps, duplicates, installers |
 | `.../Layout/` | Squarified treemap and hit testing (here so `swift test` covers it) |
 | `Packages/DiskLensCore/Sources/disklens/main.swift` | CLI, hand-parsed arguments |
 | `App/AppModel.swift` | `@MainActor @Observable` state behind every view |
@@ -63,6 +64,10 @@ xcodegen generate                       # brew install xcodegen
   trust the tree's `ruleID` as permission to delete.
 - `Uninstaller.isAllowed` is the separate gate for app removal. Paths that fail on permissions
   go to one admin prompt running `rm -rf` as root, so any loosening of it is high risk.
+- `Protect.reason` refuses keys, mail, photo libraries, wallets and backups for both `Uninstaller` and
+  `Clutter.trash`. Rule cleaning does not use it; `RuleSet.match` is its gate.
+- `Clutter.trash` moves to the Trash and hashes duplicates again first, so one identical copy always
+  stays. Never pre-select anything on that tab.
 - `Processes.stop` signals a pid only if its start time still matches. Keep macOS processes and
   DiskLens itself out of `quittable`.
 - Caution rules must never be cleaned automatically.
@@ -78,6 +83,7 @@ xcodegen generate                       # brew install xcodegen
   `public` generally assume the lock is held; the lock is not recursive.
 - Sizes are allocated bytes, not logical. Hard links count once per (device, inode).
   Never read file contents while scanning: it downloads iCloud placeholders.
+  Only `Clutter.duplicates` reads files, on request, and it skips dataless ones.
 - Scanning `/` allows two device ids because `/Users` and others are firmlinks into the Data
   volume. Keep `ScanOptions.startupVolume` skip paths or data is counted twice.
 - The app does **not** watch FSEvents (`index.start(watch: false)`), to avoid memory churn.
