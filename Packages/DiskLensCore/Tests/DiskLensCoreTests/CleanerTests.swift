@@ -118,7 +118,7 @@ func treeDigest(_ path: String) -> [String: String] {
         defer { Fixtures.remove(f.root) }
         let targets = [f.p("Projects/web/node_modules"), f.p("Library/Developer/Xcode/DerivedData/App-abc")]
         let q = Quarantine(root: f.root.appendingPathComponent("home/.disklens-quarantine"))
-        let runner = CommandRunner(dryRun: true)
+        let runner = CommandRunner(dryRun: false)
         let cleaner = Cleaner(rules: f.rules, quarantine: q, runner: runner)
         let results = cleaner.execute(try cleaner.plan(targets.map { ($0, 1) }))
         #expect(results.allSatisfy { $0.error == nil && $0.removed && $0.quarantined == nil })
@@ -137,10 +137,23 @@ func treeDigest(_ path: String) -> [String: String] {
         try FileManager.default.createDirectory(atPath: inner, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: inner + "/x", contents: Data("x".utf8))
         chmod(inner, 0o555)
-        let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")), runner: CommandRunner(dryRun: true))
+        let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")), runner: CommandRunner(dryRun: false))
         let r = cleaner.execute(try cleaner.plan([(target, 1)]))
         #expect(r.allSatisfy { $0.error == nil && $0.removed })
         #expect(!FileManager.default.fileExists(atPath: target))
+    }
+
+    @Test func dryRunDeletesNothing() throws {
+        let f = try FakeHome()
+        defer { Fixtures.remove(f.root) }
+        let targets = [f.p("Projects/web/node_modules"), f.p("Library/Developer/Xcode/DerivedData/App-abc")]
+        let runner = CommandRunner(dryRun: true)
+        let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")), runner: runner)
+        let before = treeDigest(f.root.path)
+        let results = cleaner.execute(try cleaner.plan(targets.map { ($0, 1) }))
+        #expect(results.allSatisfy { $0.error == nil && !$0.removed })
+        #expect(treeDigest(f.root.path) == before)
+        #expect(runner.log == targets.map { "[dry-run] delete \($0)" })
     }
 
     @Test func commandRulesOnlyLogInDryRun() throws {
@@ -150,10 +163,9 @@ func treeDigest(_ path: String) -> [String: String] {
         let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")), runner: runner)
         let results = cleaner.execute(try cleaner.plan([(f.p(".npm"), 1), (f.p(".gradle/caches"), 1)]))
         #expect(results.allSatisfy { $0.error == nil })
-        #expect(runner.log == ["[dry-run] npm cache clean --force", "[dry-run] gradle --stop"])
+        #expect(runner.log == ["[dry-run] npm cache clean --force", "[dry-run] gradle --stop", "[dry-run] delete \(f.p(".gradle/caches"))"])
         #expect(FileManager.default.fileExists(atPath: f.p(".npm/_cacache/x")))
-        // Gradle caches is quarantined after `gradle --stop`.
-        #expect(!FileManager.default.fileExists(atPath: f.p(".gradle/caches")))
+        #expect(FileManager.default.fileExists(atPath: f.p(".gradle/caches")))
         #expect(plan(f, cleaner, ".npm").rule.quarantinable == false)
     }
 

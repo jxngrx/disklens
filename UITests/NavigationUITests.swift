@@ -42,6 +42,31 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(crumb("inner").waitForExistence(timeout: 5))
     }
 
+    /// Clicking a file opens Quick Look; a file deleted outside the app reports it and leaves the list.
+    func testFilePreviewAndVanishedFile() throws {
+        row("small").click()
+        XCTAssertTrue(row("s.bin").waitForExistence(timeout: 5))
+        app.descendants(matching: .any)["treemap"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        XCTAssertTrue(app.staticTexts["Click or press Space to preview"].waitForExistence(timeout: 5))
+        row("s.bin").click()
+        let panel = app.descendants(matching: .any)["QLPreviewPanel"].firstMatch
+        let shown = panel.waitForExistence(timeout: 5) || app.windows.count + app.dialogs.count > 1
+        XCTAssertTrue(shown, app.debugDescription)
+        app.typeKey(.escape, modifierFlags: [])
+
+        try FileManager.default.removeItem(at: fixture.appendingPathComponent("small/s.bin"))
+        row("s.bin").click()
+        XCTAssertTrue(app.staticTexts["clean-message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(row("s.bin").waitForNonExistence(timeout: 5))
+    }
+
+    /// The tab lists live apps, and parts of macOS cannot be quit from it.
+    func testActivityTabListsProcesses() {
+        app.descendants(matching: .any)["tab-activity"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["Protected"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Quit WindowServer"].exists)
+    }
+
     func testBreadcrumbAndBack() {
         row("big").click()
         XCTAssertTrue(crumb("big").waitForExistence(timeout: 5))
@@ -73,7 +98,7 @@ final class NavigationUITests: XCTestCase {
     }
 }
 
-/// Clean confirm sheet on a fixture project. Runs with DISKLENS_DRY_RUN=1 and a fixture quarantine,
+/// Clean confirm sheet on a fixture project. Runs for real (dry-run deletes nothing) with rules pointed at the fixture,
 /// and only cancels or cleans fixture files.
 final class CleanSheetUITests: XCTestCase {
     var fixture: URL!
@@ -89,7 +114,6 @@ final class CleanSheetUITests: XCTestCase {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(repeating: 1, count: max(10, mb << 20)).write(to: url)
         }
-        app.launchEnvironment["DISKLENS_DRY_RUN"] = "1"
         app.launchArguments = ["-scanRoot", fixture.path, "-rulesHome", fixture.path,
                                "-quarantineRoot", fixture.appendingPathComponent(".q").path, "-openPath", fixture.path + "/web"]
         app.launch()
@@ -118,5 +142,10 @@ final class CleanSheetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["clean-message"].waitForExistence(timeout: 5))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.path + "/web/node_modules"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.path + "/web/src/app.js"))
+
+        // Gone from the open folder and from the Projects list, not just from disk.
+        XCTAssertTrue(app.descendants(matching: .any)["row-node_modules"].firstMatch.waitForNonExistence(timeout: 5))
+        app.descendants(matching: .any)["tab-projects"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["No reclaimable projects"].waitForExistence(timeout: 10))
     }
 }

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Runs tool commands (`xcrun`, `npm`, `docker`, ...). In dry-run mode it only logs them.
+/// Runs tool commands (`xcrun`, `npm`, `docker`, ...). In dry-run mode it only logs them, and `Cleaner` deletes nothing.
 public final class CommandRunner: @unchecked Sendable {
     public let dryRun: Bool
     private let lock = NSLock()
@@ -33,6 +33,11 @@ public final class CommandRunner: @unchecked Sendable {
         let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
         return (p.terminationStatus == 0, out)
+    }
+
+    /// Logs a path that would have been deleted.
+    func logDryRunDelete(_ path: String) {
+        lock.withLock { _log.append("[dry-run] delete \(path)") }
     }
 
     /// Read-only output of a command (never dry-run; only for queries like `pgrep`, `simctl list`).
@@ -148,6 +153,10 @@ public final class Cleaner: Sendable {
             if let cmd = item.command {
                 let r = runner.run(cmd)
                 return CleanResult(item: item, error: r.ok ? nil : .commandFailed(r.output))
+            }
+            if runner.dryRun {
+                runner.logDryRunDelete(item.path)
+                return CleanResult(item: item)
             }
             // Permanent delete by request: no quarantine step. The rule re-check above is the only guard.
             let fm = FileManager.default

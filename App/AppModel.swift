@@ -18,9 +18,9 @@ struct Box: Identifiable {
 
 /// Main-window sections; everything except Files replaces the treemap instead of opening a popup.
 enum AppTab: String, CaseIterable, Identifiable {
-    case apps, files, developer, projects, mobile, quarantine, growth
+    case apps, files, developer, projects, mobile, quarantine, growth, activity
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .activity ? "Memory & CPU" : rawValue.capitalized }
     var icon: String {
         switch self {
         case .apps: "square.grid.3x3"
@@ -30,8 +30,18 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .mobile: "iphone.gen3"
         case .quarantine: "arrow.uturn.backward.circle"
         case .growth: "chart.xyaxis.line"
+        case .activity: "memorychip"
         }
     }
+}
+
+/// Row of the "smaller items" / "other files" sheet. `node` is set for folders and files that are in the tree.
+struct SheetRow: Identifiable {
+    var id: String { path }
+    var name: String
+    var path: String
+    var size: String
+    var node: NodeInfo?
 }
 
 struct DevIndex: Sendable {
@@ -71,16 +81,27 @@ final class AppModel {
     var hovered: Box?
     var hoverPoint: CGPoint = .zero
     var zoom: Zoom?
-    var smallerItems: [NodeInfo]?
+    var smallerItems: [SheetRow]?
+    /// Box chosen with the arrow keys or a click.
+    var selected: NodeID?
+    /// Quick Look: the shown file, and the folder's other files for the panel's arrow keys.
+    var previewURL: URL?
+    private(set) var previewURLs: [URL] = []
     var trashCandidate: NodeInfo?
     var gitDates: [NodeID: String] = [:]
     // Cleaning
     var cleanPlan: [CleanItem]?
     var cleanRunningTools: [String] = []
     var cleanMessage: String?
-    /// True when the last message reports a permission failure; the bar then offers Full Disk Access settings.
+    /// Long-running action shown in the message bar ("Cleaning…").
+    private(set) var busy: String?
+    private(set) var cleanTask: Task<Void, Never>?
+    private(set) var diskAccess = DiskAccess.isGranted()
+    /// Settings was opened but access is still off: macOS applies the grant after a relaunch.
+    private(set) var askedForAccess = false
+    /// True when the last message reports a permission failure that Full Disk Access could fix.
     var cleanNeedsPermission: Bool {
-        guard let m = cleanMessage?.lowercased() else { return false }
+        guard !diskAccess, let m = cleanMessage?.lowercased() else { return false }
         return m.contains("permission") || m.contains("not permitted")
     }
     var tab: AppTab = UserDefaults.standard.string(forKey: "scanRoot") == nil ? .apps : .files
@@ -111,12 +132,12 @@ final class AppModel {
                           snapshotURL: indexURL, ignore: [qRoot.path])
     }
 
-    /// "Index from 2 h ago · catching up…", "Live", "Scanning…", "Scan complete".
+    /// "Index from 2 h ago · catching up…", "Up to date", "Scanning…", "Scan complete".
     var statusText: String {
         if refreshing { return "Refreshing…" }
         if let meta = index.loaded {
             let age = meta.savedAt.formatted(.relative(presentation: .named))
-            return caughtUp ? "Live · index saved \(age)" : "Index from \(age) · catching up…"
+            return caughtUp ? "Up to date · saved \(age)" : "Index from \(age) · catching up…"
         }
         if refreshing { return "Refreshing…" }
         return scanning ? "Scanning…" : "Scan complete"
@@ -145,7 +166,7 @@ final class AppModel {
                 self.caughtUp = true
                 self.timer?.invalidate()
                 self.timer = nil
-                self.refreshDevIndex()
+                self.resync()
                 if let p = openPath, let id = self.store.find(path: p) { self.jump(to: id) }
                 self.refresh(force: true)
                 // Screenshot helper: `-hoverName <child name>` shows that box's tooltip.
@@ -179,15 +200,79 @@ final class AppModel {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             try? index.save()
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.checkDiskAccess(); self.resync() }
+        }
+    }
+
+    // MARK: - Full Disk Access
+
+    func openDiskAccessSettings() {
+        askedForAccess = true
+        NSWorkspace.shared.open(FullDiskAccessBanner.settingsURL)
+    }
+
+    /// Runs when the app comes back to the front, e.g. from System Settings.
+    private func checkDiskAccess() {
+        let granted = DiskAccess.isGranted()
+        guard granted != diskAccess else { return }
+        if granted, cleanNeedsPermission { cleanMessage = nil }
+        diskAccess = granted
+        guard granted, !scanning else { return }
+        let index = self.index
+        Task {
+            await Task.detached { await index.retryRestricted() }.value
+            self.refresh(force: true)
+            self.refreshDevIndex()
+        }
+    }
+
+    func relaunch() {
+        try? index.save()
+        let c = NSWorkspace.OpenConfiguration()
+        c.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c) { app, _ in
+            guard app != nil else { return }
+            Task { @MainActor in NSApp.terminate(nil) }
+        }
+    }
+
+    // MARK: - Staying in step with the disk
+
+    private var lastResync = Date.distantPast
+
+    /// Picks up changes made outside the app: relists the open folder and the folders that hold cleanable items.
+    /// Single listings, not subtrees, so it is cheap; the Refresh button does the deep version.
+    private func resync() {
+        guard !scanning, !refreshing, busy == nil, Date().timeIntervalSince(lastResync) > 5 else { return refreshDevIndex() }
+        lastResync = Date()
+        let (store, scanner, current) = (self.store, self.scanner, self.current)
+        Task {
+            await Task.detached(priority: .userInitiated) {
+                await scanner.rescan(Array(Set([current] + store.ruleTaggedNodes().compactMap { store.parent(of: $0.id) })))
+            }.value
+            self.treeChanged()
+        }
+    }
+
+    /// After any change to the tree: redraw, rebuild the cleanable lists and save, so removed items stay removed after a relaunch.
+    func treeChanged() {
+        while store.path(of: current).isEmpty, let p = backStack.popLast() { current = p } // the open folder was deleted
+        if store.path(of: current).isEmpty { current = .root }
+        refresh(force: true)
+        refreshDevIndex()
+        let index = self.index
+        Task.detached(priority: .background) { try? index.save() }
     }
 
     // MARK: - Navigation
 
     func activate(_ box: Box, rect: CGRect? = nil) {
         if let n = box.node {
-            if n.isDirectory { open(n.id, from: rect ?? box.rect) }
+            selected = n.id
+            if n.isDirectory { open(n.id, from: rect ?? box.rect) } else if n.kind == .otherFiles { listOtherFiles() } else { quickLook(n) }
         } else {
-            smallerItems = box.merged
+            smallerItems = box.merged.map { SheetRow(name: $0.name, path: path($0), size: sizeLabel($0), node: $0) }
         }
     }
 
@@ -220,8 +305,15 @@ final class AppModel {
         current = id
         order = [:]
         hovered = nil
+        selected = nil
         let scanner = self.scanner
-        Task { await scanner.setFocus(id) }
+        let relist = !scanning && !refreshing
+        Task {
+            await scanner.setFocus(id)
+            guard relist else { return }
+            await scanner.rescan([id])
+            if self.store.path(of: id).isEmpty { self.treeChanged() } else if self.current == id { self.refresh() }
+        }
         refresh(force: true)
         let bounds = CGRect(origin: .zero, size: canvasSize)
         if let r = zoomFrom {
@@ -252,7 +344,8 @@ final class AppModel {
             }.sorted { $0.total > $1.total }
             let projects = Projects.collect(store: store, rules: rules)
             await MainActor.run {
-                self.devIndex = DevIndex(version: v, tools: tools, projects: projects)
+                // A result from before the latest change would bring deleted items back for a moment.
+                if v == store.version || self.devIndex == nil { self.devIndex = DevIndex(version: v, tools: tools, projects: projects) }
                 self.devLoading = false
                 if v != store.version { self.refreshDevIndex() }
             }
@@ -260,7 +353,7 @@ final class AppModel {
     }
 
     /// Deletion half of the index: drop cleaned nodes without rescanning the tree.
-    private func dropFromDevIndex(_ ids: Set<NodeID>, allRemoved: Bool) {
+    private func dropFromDevIndex(_ ids: Set<NodeID>) {
         guard var d = devIndex, !ids.isEmpty else { return }
         d.tools = d.tools.compactMap { g in
             var g = g; g.nodes.removeAll { ids.contains($0.id) }
@@ -270,7 +363,6 @@ final class AppModel {
             var p = p; p.artifacts.removeAll { ids.contains($0.id) }
             return p.artifacts.isEmpty ? nil : p
         }
-        if allRemoved { d.version = store.version }
         devIndex = d
     }
 
@@ -286,7 +378,7 @@ final class AppModel {
         }
         guard !refreshing else { return }
         refreshing = true
-        let (scanner, index, store) = (self.scanner, self.index, self.store)
+        let (scanner, index) = (self.scanner, self.index)
         let roots: [NodeID]
         if tab == .files {
             roots = [current]
@@ -297,17 +389,13 @@ final class AppModel {
         let ownsTimer = timer == nil
         if ownsTimer { timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in MainActor.assumeIsolated { self.refresh() } } }
         Task.detached(priority: .userInitiated) {
-            var seen = Set<Int32>()
-            var ids: [NodeID] = []
-            for r in roots { for d in store.directories(in: r) where seen.insert(d.raw).inserted { ids.append(d) } }
-            await scanner.rescan(ids)
+            await scanner.relist(roots)
             scanner.updateSystemOther()
             try? index.save()
             await MainActor.run {
                 if ownsTimer { self.timer?.invalidate(); self.timer = nil }
                 self.refreshing = false
-                self.refresh(force: true)
-                self.refreshDevIndex()
+                self.treeChanged()
                 if self.tab == .quarantine { self.reloadQuarantine() }
             }
         }
@@ -401,9 +489,48 @@ final class AppModel {
 
     func reveal(_ n: NodeInfo) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path(n))]) }
 
+    /// Opens the file in Quick Look. Arrow keys in the panel step through the other files of the open folder.
     func quickLook(_ n: NodeInfo) {
-        // ponytail: qlmanage instead of a QLPreviewPanel controller; swap if it needs to feel native.
-        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/qlmanage"), arguments: ["-p", path(n)])
+        let p = path(n)
+        guard !p.isEmpty, FileManager.default.fileExists(atPath: p) else {
+            cleanMessage = "“\(n.name)” is no longer on disk."
+            store.remove(n.id)
+            return treeChanged()
+        }
+        let url = URL(fileURLWithPath: p)
+        let siblings = children.filter { $0.kind == .file }.map { URL(fileURLWithPath: path($0)) }
+        previewURLs = siblings.contains(url) ? siblings : [url]
+        previewURL = url
+    }
+
+    /// Space bar: preview what is under the pointer, else the selected box.
+    func quickLookFocused() {
+        let n = hovered?.node ?? children.first { $0.id == selected }
+        if let n, n.kind != .systemOther, n.kind != .otherFiles, n.kind != .restricted { quickLook(n) }
+    }
+
+    func moveSelection(_ step: Int) {
+        guard !boxes.isEmpty else { return }
+        let i = boxes.firstIndex { $0.node?.id == selected && selected != nil }
+        selected = boxes[((i ?? (step > 0 ? -1 : 0)) + step + boxes.count) % boxes.count].node?.id ?? boxes[0].node?.id
+    }
+
+    func openSelected() {
+        if let b = boxes.first(where: { $0.node != nil && $0.node?.id == selected }) { activate(b) }
+    }
+
+    /// Files too small for their own box are only counted in the tree, so read their names from disk.
+    private func listOtherFiles() {
+        let dir = store.path(of: current)
+        let shown = Set(children.filter { $0.kind == .file }.map(\.name))
+        Task {
+            smallerItems = await Task.detached(priority: .userInitiated) { () -> [SheetRow] in
+                guard case .success(let entries) = DirectoryReader.read(dir) else { return [] }
+                // ponytail: biggest 1,000 only; page the list if someone needs the rest.
+                return entries.filter { !$0.isDir && !shown.contains($0.name) }.sorted { $0.allocatedBytes > $1.allocatedBytes }.prefix(1000)
+                    .map { SheetRow(name: $0.name, path: dir + "/" + $0.name, size: formatBytes($0.allocatedBytes)) }
+            }.value
+        }
     }
 
     func copyPath(_ n: NodeInfo) {
@@ -424,7 +551,7 @@ final class AppModel {
         }
         // Items that vanished outside the app (or were already cleaned): drop them from the tree and Developer index.
         for id in gone { store.remove(id) }
-        if !gone.isEmpty { dropFromDevIndex(gone, allRemoved: false); refresh(force: true) }
+        if !gone.isEmpty { dropFromDevIndex(gone); treeChanged() }
         var notes: [String] = []
         if !gone.isEmpty { notes.append("\(gone.count) already gone") }
         if !skipped.isEmpty { notes.append("skipped \(skipped.count) not cleanable (\(skipped.prefix(3).joined(separator: ", "))\(skipped.count > 3 ? "…" : ""))") }
@@ -437,35 +564,90 @@ final class AppModel {
         cleanPlan = plan
     }
 
-    /// Runs the plan, then removes cleaned nodes from the tree right away (FSEvents confirms later).
+    /// Runs the plan off the main thread, then brings the tree in line with what is really on disk.
     func performClean() {
-        guard let plan = cleanPlan else { return }
-        let results = cleaner.execute(plan)
-        var freed: UInt64 = 0
-        var failed: [String] = []
-        var removed = Set<NodeID>()
-        for r in results {
-            if let e = r.error { failed.append("\((r.item.path as NSString).lastPathComponent): \(e.message)"); continue }
-            freed += r.item.bytes
-            // Tool commands clean inside the folder; the folder itself may stay, so only deleted items vanish now.
-            if r.removed, let id = store.find(path: r.item.path) { store.remove(id); removed.insert(id) }
-        }
-        // Tool-command cleans change sizes without removing nodes, so the index only counts as current if every item was removed.
-        dropFromDevIndex(removed, allRemoved: removed.count == results.count)
+        guard let plan = cleanPlan, busy == nil else { return }
         cleanPlan = nil
-        cleanMessage = failed.isEmpty ? "Cleaned \(formatBytes(freed))." : "Cleaned \(formatBytes(freed)). Failed: " + failed.joined(separator: "; ")
-        refresh(force: true)
-        reloadQuarantine()
+        cleanMessage = nil
+        busy = "Cleaning \(plan.count == 1 ? (plan[0].path as NSString).lastPathComponent : "\(plan.count) items")…"
+        cleanTask = Task {
+            let (cleaner, store, scanner) = (self.cleaner, self.store, self.scanner)
+            let (results, freed) = await Task.detached(priority: .userInitiated) { () -> ([CleanResult], UInt64) in
+                let results = cleaner.execute(plan)
+                guard !cleaner.runner.dryRun else { return (results, plan.reduce(0) { $0 + $1.bytes }) }
+                var freed: UInt64 = 0
+                for r in results {
+                    guard let id = store.find(path: r.item.path) else { continue }
+                    let before = store.node(id).totalBytes
+                    if r.removed { store.remove(id); freed += before; continue }
+                    // Tool commands and failed deletes can leave part of the folder: measure what is left.
+                    await scanner.relist([id])
+                    let after = store.path(of: id).isEmpty ? 0 : store.node(id).totalBytes
+                    freed += before > after ? before - after : 0
+                }
+                return (results, freed)
+            }.value
+            let failed = results.compactMap { r in r.error.map { "\((r.item.path as NSString).lastPathComponent): \($0.message)" } }
+            busy = nil
+            cleanMessage = "Cleaned \(formatBytes(freed))." + (failed.isEmpty ? "" : " Failed: " + failed.joined(separator: "; "))
+            if cleaner.runner.dryRun { cleanMessage? += " (dry run, nothing deleted)" }
+            treeChanged()
+        }
+    }
+
+    /// Runs one tool command off the main thread and shows it in the message bar.
+    @discardableResult
+    func runTool(_ cmd: [String], in dir: String? = nil) async -> Bool {
+        guard busy == nil else { return false }
+        busy = "Running \(cmd.joined(separator: " "))…"
+        let runner = cleaner.runner
+        let r = await Task.detached(priority: .userInitiated) { runner.run(cmd, in: dir) }.value
+        busy = nil
+        let line = cmd.joined(separator: " ") + (dir.map { " in " + ($0 as NSString).lastPathComponent } ?? "")
+        cleanMessage = r.ok ? "Ran \(line)" + (runner.dryRun ? " (dry run)" : "") : "Failed: \(line). \(r.output.suffix(160))"
+        return r.ok && !runner.dryRun
+    }
+
+    /// Quits an app or process from the Memory & CPU tab and reports whether it really went.
+    func quit(_ g: ProcessGroup, force: Bool) {
+        guard busy == nil else { return }
+        guard !cleaner.runner.dryRun else { cleanMessage = "Dry run: “\(g.name)” was not quit."; return }
+        cleanMessage = nil
+        busy = "Quitting \(g.name)…"
+        Task {
+            // Normal quit goes to the app itself, so it can ask about unsaved work and close its own helpers.
+            let apps = force ? [] : Processes.alive(g.quittable).compactMap { NSRunningApplication(processIdentifier: $0.pid) }.filter { $0.bundleURL?.path == g.path }
+            if apps.isEmpty { Processes.stop(g.quittable, force: force) } else { apps.forEach { $0.terminate() } }
+            var left = g.quittable
+            for _ in 0..<20 where !left.isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+                left = Processes.alive(left)
+            }
+            busy = nil
+            cleanMessage = left.isEmpty ? "Quit \(g.name)."
+                : "“\(g.name)” is still running. It may be asking about unsaved work\(force ? "." : "; use Force Quit if it is stuck.")"
+        }
     }
 
     func quitTool(_ name: String) {
         if let cmd = RunningTools.stopCommands[name] {
-            cleaner.runner.run(cmd)
+            Task { await runTool(cmd) }
         } else {
             let ids = ["Xcode": "com.apple.dt.Xcode", "Simulator": "com.apple.iphonesimulator", "Docker": "com.docker.docker"]
             if let id = ids[name] { NSRunningApplication.runningApplications(withBundleIdentifier: id).forEach { $0.terminate() } }
         }
         cleanRunningTools.removeAll { $0 == name }
+    }
+
+    /// Removes one emulator, image or runtime with its own tool. True when it is gone.
+    func removeMobile(_ item: MobileItem) async -> Bool {
+        guard await runTool(item.command) else { return false }
+        if let p = item.path, let id = store.find(path: p) {
+            let scanner = self.scanner
+            await Task.detached { await scanner.relist([id]) }.value
+        }
+        treeChanged()
+        return true
     }
 
     func reloadQuarantine() { quarantineItems = cleaner.quarantine.items() }
@@ -489,14 +671,18 @@ final class AppModel {
     /// Pro: reinstall a cleaned project's dependencies from its lockfile.
     func reinstall(project: String) {
         guard let cmd = Projects.restoreCommand(project) else { return }
-        let r = cleaner.runner.run(cmd, in: project)
-        cleanMessage = (r.ok ? "Ran " : "Failed: ") + cmd.joined(separator: " ") + " in " + (project as NSString).lastPathComponent
-            + (cleaner.runner.dryRun ? " (dry run)" : "")
+        Task { await runTool(cmd, in: project) }
     }
 
     func emptyQuarantine() {
-        cleaner.quarantine.purge(everything: true)
-        reloadQuarantine()
+        guard busy == nil else { return }
+        busy = "Emptying quarantine…"
+        let q = cleaner.quarantine
+        Task {
+            await Task.detached(priority: .userInitiated) { _ = q.purge(everything: true) }.value
+            busy = nil
+            reloadQuarantine()
+        }
     }
 
     func moveToTrash(_ n: NodeInfo) {
@@ -504,8 +690,8 @@ final class AppModel {
         do {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             store.remove(n.id)
-            dropFromDevIndex([n.id], allRemoved: false)
-            refresh(force: true)
+            dropFromDevIndex([n.id])
+            treeChanged()
             cleanMessage = "Moved “\(n.name)” to the Trash."
         } catch {
             cleanMessage = "Could not move “\(n.name)” to the Trash: \(error.localizedDescription)"

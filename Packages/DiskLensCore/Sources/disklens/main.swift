@@ -79,7 +79,7 @@ case "clean":
     let cleaner = Cleaner(rules: try ruleSet(&args), quarantine: quarantine(&args), runner: CommandRunner(dryRun: dry || ProcessInfo.processInfo.environment["DISKLENS_DRY_RUN"] == "1"))
     let plan = try cleaner.plan(args.map { ($0, Fixtures.duBytes($0)) })
     for r in cleaner.execute(plan) {
-        print(r.error.map { "FAILED \(r.item.path): \($0)" } ?? "cleaned \(r.item.path) (\(formatBytes(r.item.bytes)))\(r.quarantined != nil ? " -> quarantine" : "")")
+        print(r.error.map { "FAILED \(r.item.path): \($0)" } ?? "\(cleaner.runner.dryRun ? "would clean" : "cleaned") \(r.item.path) (\(formatBytes(r.item.bytes)))\(r.quarantined != nil ? " -> quarantine" : "")")
     }
     cleaner.runner.log.forEach { print($0) }
 case "quarantine":

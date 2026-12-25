@@ -45,17 +45,21 @@ public final class LiveIndex: @unchecked Sendable {
         if let meta = loaded {
             if watch { startWatcher(since: meta.eventID) } else { lock.withLock { _caughtUp = true } }
             // The snapshot keeps "Restricted" from before Full Disk Access was granted; retry those folders.
-            let denied = store.nodes { $0.kind == .restricted }.map(\.id)
-            if !denied.isEmpty {
-                await scanner.rescan(denied)
-                scanner.updateSystemOther()
-                try? save()
-            }
+            await retryRestricted()
             return
         }
         let startID = FSWatcher.currentEventID
         if watch { startWatcher(since: startID) }
         await scanner.run()
+        scanner.updateSystemOther()
+        try? save()
+    }
+
+    /// Lists permission-denied folders again, e.g. after Full Disk Access was granted.
+    public func retryRestricted() async {
+        let denied = store.nodes { $0.kind == .restricted }.map(\.id)
+        guard !denied.isEmpty else { return }
+        await scanner.rescan(denied)
         scanner.updateSystemOther()
         try? save()
     }

@@ -124,6 +124,11 @@ public final class DiskScanner: Sendable {
         await drain()
     }
 
+    /// Relists whole subtrees in place. Folders that no longer exist are removed from the tree.
+    public func relist(_ roots: [NodeID]) async {
+        await rescan(Array(Set(roots.flatMap { store.directories(in: $0) })))
+    }
+
     public func setFocus(_ id: NodeID?) async { await queue.setFocus(id) }
     public func stop() async { await queue.stop() }
 
@@ -145,8 +150,12 @@ public final class DiskScanner: Sendable {
         case .failure(.denied):
             store.markRestricted(item.id)
             return []
+        case .failure(.failed(ENOENT)) where item.id != .root:
+            // Deleted since it was listed: drop it, or it would stay on the map as an empty ghost.
+            store.remove(item.id)
+            return []
         case .failure:
-            // Vanished or unreadable for another reason: record as empty.
+            // Vanished root or unreadable for another reason: record as empty.
             _ = store.apply(Listing(), to: item.id)
             return []
         case .success(let entries):

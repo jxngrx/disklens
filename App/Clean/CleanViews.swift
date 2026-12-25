@@ -1,7 +1,7 @@
 import DiskLensCore
 import SwiftUI
 
-/// Confirm sheet: what will be cleaned, how, and whether it can be undone.
+/// Confirm sheet: what will be cleaned, how, and that it cannot be undone.
 struct CleanSheet: View {
     @Bindable var model: AppModel
     let plan: [CleanItem]
@@ -9,58 +9,74 @@ struct CleanSheet: View {
     var total: UInt64 { plan.reduce(0) { $0 + $1.bytes } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Clean \(plan.count == 1 ? "“\((plan[0].path as NSString).lastPathComponent)”" : "\(plan.count) items")?").font(.title2.bold())
-                .accessibilityIdentifier("clean-title")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Clean \(plan.count == 1 ? "“\((plan[0].path as NSString).lastPathComponent)”" : "\(plan.count) items")?")
+                    .font(.system(size: 15, weight: .bold)).lineLimit(1).truncationMode(.middle)
+                    .accessibilityIdentifier("clean-title")
+                Spacer()
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            Divider()
             ForEach(model.cleanRunningTools, id: \.self) { tool in
                 HStack {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text("\(tool) is running. Quit it first so it does not recreate or lock these files.")
+                    WarningLabel(text: "\(tool) is running and may recreate or lock these files.")
                     Spacer()
-                    Button("Quit \(tool)") { model.quitTool(tool) }
+                    Button("Quit \(tool)") { model.quitTool(tool) }.buttonStyle(.themed(.normal, small: true))
                 }
-                .padding(8)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                .padding(10)
+                .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.warningBorder))
+                .padding([.horizontal, .top], 20)
             }
-            List(plan) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text((item.path as NSString).lastPathComponent).fontWeight(.semibold)
-                        SafetyBadge(safety: item.rule.safety)
-                        Spacer()
-                        Text(formatBytes(item.bytes)).monospacedDigit()
-                    }
-                    Text(item.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    if let cmd = item.command {
-                        Label("Runs `\(cmd.joined(separator: " "))`. Cannot be restored.", systemImage: "terminal")
-                            .font(.caption).foregroundStyle(.orange)
-                    } else {
-                        Label("Deleted permanently. Cannot be restored.", systemImage: "trash")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                    if let note = item.rule.note { Text(note).font(.caption).foregroundStyle(.secondary) }
-                }
-                .padding(.vertical, 2)
-                .accessibilityIdentifier("clean-item-\((item.path as NSString).lastPathComponent)")
+            ScrollView {
+                LazyVStack(spacing: 8) { ForEach(plan) { row($0) } }.padding(.horizontal, 20).padding(.vertical, 12)
             }
-            .frame(minHeight: 160)
             if model.cleaner.runner.dryRun {
-                Text("Dry run: tool commands are only logged.").font(.caption).foregroundStyle(.secondary)
+                Text("Dry run: nothing is deleted and no commands run.").font(.caption).foregroundStyle(Theme.text2).padding(.horizontal, 20).padding(.bottom, 8)
             }
-            HStack {
-                Text("Total: \(formatBytes(total))").font(.headline).accessibilityIdentifier("clean-total")
+            Divider()
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Total to remove").font(.system(size: 11)).foregroundStyle(Theme.text2)
+                    Text(formatBytes(total)).font(.system(size: 15, weight: .bold)).monospacedDigit().accessibilityIdentifier("clean-total")
+                }
                 Spacer()
-                Button("Cancel") { model.cleanPlan = nil }
+                Button("Cancel") { model.cleanPlan = nil }.buttonStyle(.themed)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("clean-cancel")
-                Button("Clean \(formatBytes(total))") { model.performClean() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                // No Return shortcut: a permanent delete needs a deliberate click.
+                Button("Clean \(formatBytes(total))") { model.performClean() }.buttonStyle(.themed(.danger))
                     .accessibilityIdentifier("clean-confirm")
             }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(Theme.raised)
         }
-        .padding(20)
-        .frame(width: 560, height: 440)
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface)
+        // As tall as its rows need, then it scrolls.
+        .frame(width: 560, height: min(440, 150 + CGFloat(plan.count) * 96 + CGFloat(model.cleanRunningTools.count) * 64))
+    }
+
+    func row(_ item: CleanItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text((item.path as NSString).lastPathComponent).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                SafetyBadge(safety: item.rule.safety)
+                Spacer()
+                Text(formatBytes(item.bytes)).fontWeight(.bold).monospacedDigit()
+            }
+            Text(item.path).font(.system(size: 11)).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.middle)
+            Label(item.command.map { "Runs `\($0.joined(separator: " "))`. Cannot be restored." } ?? "Deleted permanently. Cannot be restored.",
+                  systemImage: item.command == nil ? "exclamationmark.triangle" : "terminal")
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dangerText)
+            if let note = item.rule.note { Text(note).font(.system(size: 11)).foregroundStyle(Theme.text2) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(Theme.bg, radius: 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("clean-item-\((item.path as NSString).lastPathComponent)")
     }
 }
 
@@ -78,12 +94,13 @@ struct SafetyBadge: View {
 /// Projects by reclaimable size with "last worked on"; default filter: untouched for 30+ days.
 struct ProjectsView: View {
     @Bindable var model: AppModel
-    @State private var projects: [ProjectInfo] = []
     @State private var lastWorked: [String: Date] = [:]
     @State private var staleOnly = true
     @State private var selection = Set<String>()
     @AppStorage("boxesMode") private var boxesMode = true
 
+    /// Read from the shared index, so cleaned items leave this list at once.
+    var projects: [ProjectInfo] { model.devIndex?.projects ?? [] }
     var shown: [ProjectInfo] {
         guard staleOnly else { return projects }
         let cutoff = Date().addingTimeInterval(-30 * 86_400)
@@ -91,56 +108,61 @@ struct ProjectsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Projects").font(.title2.bold())
-                Spacer()
-                ViewModePicker()
+        let shown = self.shown
+        let picked = shown.filter { selection.contains($0.path) }
+        VStack(alignment: .leading, spacing: 14) {
+            ScreenHeader(title: "Projects", subtitle: "\(shown.count) projects · \(formatBytes(shown.reduce(0) { $0 + $1.reclaimable })) reclaimable") {
                 Toggle("Untouched for 30+ days", isOn: $staleOnly).toggleStyle(.checkbox)
                     .accessibilityIdentifier("stale-filter")
+                ViewModePicker()
             }
-            if boxesMode {
+            if model.devIndex == nil || (shown.isEmpty && projects.contains { lastWorked[$0.path] == nil }) {
+                VStack(spacing: 12) { IconLoader(size: 56); Text("Checking your projects…").foregroundStyle(Theme.text2) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if shown.isEmpty {
+                EmptyState(icon: "folder", title: "No reclaimable projects",
+                           detail: staleOnly && !projects.isEmpty ? "Everything here was touched in the last 30 days." : "All detected projects are clean.")
+            } else if boxesMode {
                 BoxesView(items: shown.map { p in
-                    BoxItem(id: p.path, title: p.name, subtitle: "", bytes: p.reclaimable, color: .orange, path: p.path,
+                    BoxItem(id: p.path, title: p.name, subtitle: "", bytes: p.reclaimable, color: Category.folder.color, path: p.path,
                             clean: { model.requestClean(p.artifacts.map { model.store.node($0.id) }) })
                 })
             } else {
-            Table(shown, selection: $selection) {
-                TableColumn("Project") { p in
-                    VStack(alignment: .leading) {
-                        Text(p.name).fontWeight(.medium)
-                        Text(p.artifacts.map { String($0.path.dropFirst(p.path.count + 1)) }.sorted().joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary)
+                Table(shown, selection: $selection) {
+                    TableColumn("Project") { p in
+                        VStack(alignment: .leading) {
+                            Text(p.name).fontWeight(.semibold)
+                            Text(p.artifacts.map { String($0.path.dropFirst(p.path.count + 1)) }.sorted().joined(separator: ", "))
+                                .font(.system(size: 11)).foregroundStyle(Theme.text2)
+                        }
                     }
+                    TableColumn("Reclaimable") { p in Text(formatBytes(p.reclaimable)).fontWeight(.semibold).monospacedDigit() }.width(100)
+                    TableColumn("Last worked on") { p in
+                        Text(lastWorked[p.path].map { $0 == .distantPast ? "unknown" : $0.formatted(.relative(presentation: .named)) } ?? "…")
+                            .foregroundStyle(Theme.text2)
+                    }.width(130)
                 }
-                TableColumn("Reclaimable") { p in Text(formatBytes(p.reclaimable)).monospacedDigit() }.width(100)
-                TableColumn("Last worked on") { p in
-                    Text(lastWorked[p.path].map { $0.formatted(.relative(presentation: .named)) } ?? "…")
-                }.width(130)
-            }
-            }
-            HStack {
-                Text("\(shown.count) projects · \(formatBytes(shown.reduce(0) { $0 + $1.reclaimable })) reclaimable")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Clean Selected…") {
-                    let nodes = shown.filter { selection.contains($0.path) }.flatMap(\.artifacts).map { model.store.node($0.id) }
-                                        model.requestClean(nodes)
+                .alternatingRowBackgrounds(.disabled)
+                .themedList()
+                HStack {
+                    Text("Selected: \(formatBytes(picked.reduce(0) { $0 + $1.reclaimable }))").monospacedDigit().foregroundStyle(Theme.text2)
+                    Spacer()
+                    Button("Clean Selected…") {
+                        model.requestClean(picked.flatMap(\.artifacts).map { model.store.node($0.id) })
+                    }
+                    .buttonStyle(.themed(.primary))
+                    .disabled(picked.isEmpty)
                 }
-                .disabled(selection.isEmpty)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
-            projects = Projects.collect(store: model.store, rules: model.rules)
+        .screen()
+        .task(id: projects.map(\.path)) {
             let rules = model.rules
-            for p in projects {
-                let path = p.path
-                let d = await Task.detached { Projects.lastWorkedOn(path, rules: rules) }.value
-                lastWorked[path] = d ?? .distantPast
+            for path in projects.map(\.path) where lastWorked[path] == nil && !Task.isCancelled {
+                lastWorked[path] = await Task.detached { Projects.lastWorkedOn(path, rules: rules) }.value ?? .distantPast
             }
         }
+        .onAppear { model.refreshDevIndex() }
     }
 }
 
@@ -161,11 +183,11 @@ struct DeveloperView: View {
     var boxItems: [BoxItem] {
         let projects = projectGroups.map { p in
             BoxItem(id: "p:" + p.path, title: p.name, subtitle: "\(p.artifacts.count) cleanable", bytes: p.reclaimable,
-                    color: .orange, path: p.path,
+                    color: Category.folder.color, path: p.path,
                     clean: { model.requestClean(p.artifacts.map { model.store.node($0.id) }) })
         }
         let tools = toolGroups.map { g in
-            BoxItem(id: "t:\(g.id)", title: g.rule.name, subtitle: "\(g.nodes.count) items", bytes: g.total,
+            BoxItem(id: "t:\(g.id)", title: g.rule.name, subtitle: "\(g.nodes.count) \(g.nodes.count == 1 ? "item" : "items")", bytes: g.total,
                     color: (Category(rawValue: g.rule.ecosystem) ?? .folder).color, path: g.nodes.first.map { model.path($0) },
                     clean: { model.requestClean(g.nodes) })
         }
@@ -181,30 +203,21 @@ struct DeveloperView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Developer").font(.title2.bold())
-                    Text("Every tool cache DiskLens knows about, one screen, nothing to dig for.")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+            let itemCount = toolGroups.reduce(0) { $0 + $1.nodes.count } + projectGroups.reduce(0) { $0 + $1.artifacts.count }
+            ScreenHeader(title: "Developer", subtitle: "\(itemCount) items · \(projectGroups.count) projects · \(toolGroups.count) tools") {
                 ViewModePicker()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(formatBytes(grandTotal)).font(.title2.bold().monospacedDigit())
-                    Text("reclaimable").font(.caption).foregroundStyle(.secondary)
-                }
+                HeroNumber(value: formatBytes(grandTotal), label: "reclaimable")
             }
             if model.devIndex == nil {
                 VStack(spacing: 12) {
                     IconLoader(size: 56)
-                    Text("Tracing developer caches…").foregroundStyle(.secondary)
+                    Text("Tracing developer caches…").foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("developer-loading")
             } else if toolGroups.isEmpty, projectGroups.isEmpty {
-                Text("Nothing cleanable found yet. The scan may still be running.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(icon: "hammer", title: "No developer caches found",
+                           detail: model.scanning ? "The scan is still running." : "Your build and package caches are clean.")
             } else if boxesMode {
                 BoxesView(items: boxItems)
             } else {
@@ -219,15 +232,10 @@ struct DeveloperView: View {
                     }
                 }
                 .listStyle(.inset)
-            }
-            HStack {
-                let itemCount = toolGroups.reduce(0) { $0 + $1.nodes.count } + projectGroups.reduce(0) { $0 + $1.artifacts.count }
-                Text("\(itemCount) items · \(projectGroups.count) projects · \(toolGroups.count) tools")
-                    .foregroundStyle(.secondary)
+                .themedList()
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .screen()
         .accessibilityIdentifier("developer-view")
         .task { model.refreshDevIndex() }
     }
@@ -261,12 +269,12 @@ struct DeveloperView: View {
         } label: {
             HStack {
                 Image(systemName: n.project == nil ? "folder" : "folder.fill")
-                    .foregroundStyle(n.project == nil ? Color.secondary : Color.orange)
+                    .foregroundStyle(n.project == nil ? Theme.text2 : Theme.accentText)
                 Text(n.name).fontWeight(n.project == nil ? .regular : .semibold).lineLimit(1).truncationMode(.middle)
-                Text("\(all.count) cleanable").font(.caption).foregroundStyle(.secondary)
+                Text("\(all.count) cleanable").font(.caption).foregroundStyle(Theme.text2)
                 Spacer()
                 Text(formatBytes(total)).monospacedDigit()
-                Button("Clean All") { model.requestClean(all) }.controlSize(.small)
+                Button("Clean All") { model.requestClean(all) }.buttonStyle(.themed(.normal, small: true))
             }
         })
     }
@@ -276,13 +284,13 @@ struct DeveloperView: View {
             treeRows(PathNode.build(g.nodes.map { (model.path($0), nil, $0) }), scope: "tool:\(g.id)")
         } label: {
             HStack {
-                Image(systemName: Self.icon(for: g.rule.ecosystem)).foregroundStyle(.blue)
+                Image(systemName: Self.icon(for: g.rule.ecosystem)).foregroundStyle(Theme.accentText)
                 Text(g.rule.name).fontWeight(.semibold)
                 SafetyBadge(safety: g.rule.safety)
-                if let note = g.rule.note { Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if let note = g.rule.note { Text(note).font(.caption).foregroundStyle(Theme.text2).lineLimit(1) }
                 Spacer()
                 Text("\(g.nodes.count) · \(formatBytes(g.total))").monospacedDigit()
-                Button("Clean All") { model.requestClean(g.nodes) }.controlSize(.small)
+                Button("Clean All") { model.requestClean(g.nodes) }.buttonStyle(.themed(.normal, small: true))
             }
         }
     }
@@ -292,9 +300,10 @@ struct DeveloperView: View {
             HStack {
                 Text(String(a.path.dropFirst(p.path.count + 1))).font(.callout)
                 Spacer()
-                Text(formatBytes(a.bytes)).monospacedDigit().foregroundStyle(.secondary)
+                Text(formatBytes(a.bytes)).monospacedDigit().foregroundStyle(Theme.text2)
                 Button { model.requestClean([model.store.node(a.id)]) } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.themed(.ghost, small: true))
+                    .accessibilityLabel("Clean \((a.path as NSString).lastPathComponent)")
                     .help("Clean just this one")
             }
         }
@@ -305,13 +314,13 @@ struct DeveloperView: View {
             projectArtifacts(p)
         } label: {
             HStack {
-                Image(systemName: "folder.fill").foregroundStyle(.orange)
+                Image(systemName: "folder.fill").foregroundStyle(Theme.accentText)
                 Text(title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                Text("\(p.artifacts.count) cleanable").font(.caption).foregroundStyle(.secondary)
+                Text("\(p.artifacts.count) cleanable").font(.caption).foregroundStyle(Theme.text2)
                 Spacer()
                 Text(formatBytes(p.reclaimable)).monospacedDigit()
                 Button("Clean All") { model.requestClean(p.artifacts.map { model.store.node($0.id) }) }
-                    .controlSize(.small)
+                    .buttonStyle(.themed(.normal, small: true))
             }
         }
         .accessibilityIdentifier("developer-project-\(p.name)")
@@ -321,9 +330,10 @@ struct DeveloperView: View {
         HStack {
             Text(title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Text(sizeLabel(n)).monospacedDigit().foregroundStyle(.secondary)
+            Text(sizeLabel(n)).monospacedDigit().foregroundStyle(Theme.text2)
             Button { model.requestClean([n]) } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless)
+                .buttonStyle(.themed(.ghost, small: true))
+                .accessibilityLabel("Clean \(title)")
                 .help("Clean just this one")
         }
     }
@@ -342,49 +352,59 @@ struct DeveloperView: View {
 struct QuarantineView: View {
     @Bindable var model: AppModel
     @AppStorage("boxesMode") private var boxesMode = true
+    @State private var confirmEmpty = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("Quarantine").font(.title2.bold()); Spacer(); ViewModePicker() }
-            let total = model.quarantineItems.reduce(0) { $0 + $1.bytes }
-            Text("\(formatBytes(total)) is freed for good after \(model.cleaner.quarantine.retentionDays) days, or empty it now.")
-                .foregroundStyle(.secondary)
-            if boxesMode {
-                BoxesView(items: model.quarantineItems.map { i in
-                    BoxItem(id: i.id.uuidString, title: (i.originalPath as NSString).lastPathComponent, subtitle: "", bytes: i.bytes,
-                            color: Category.system.color, path: nil, clean: nil)
-                })
-            } else {
-            List(model.quarantineItems) { item in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text((item.originalPath as NSString).lastPathComponent).fontWeight(.medium)
-                        Text(item.originalPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Text("Cleaned \(item.date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(formatBytes(item.bytes)).monospacedDigit()
-                    // Pro: one-button reinstall from the project's lockfile.
-                    if item.ruleID == model.rules.artifactRule.id,
-                       let project = model.rules.projectOwning(artifact: item.originalPath) ?? Optional((item.originalPath as NSString).deletingLastPathComponent),
-                       let cmd = Projects.restoreCommand(project) {
-                        Button(cmd.joined(separator: " ")) { model.reinstall(project: project) }
-                            .help("Reinstall dependencies from the lockfile instead of restoring the old copy")
-                            .disabled(!License.proEnabled)
-                    }
-                    Button("Restore") { model.restore(item) }.accessibilityIdentifier("restore-\((item.originalPath as NSString).lastPathComponent)")
+        let items = model.quarantineItems
+        let total = formatBytes(items.reduce(0) { $0 + $1.bytes })
+        VStack(alignment: .leading, spacing: 14) {
+            ScreenHeader(title: "Quarantine", subtitle: items.isEmpty ? "Items held before permanent deletion"
+                            : "\(items.count) items · \(total) · deleted for good after \(model.cleaner.quarantine.retentionDays) days") {
+                if !items.isEmpty {
+                    ViewModePicker()
+                    Button("Empty Now…") { confirmEmpty = true }.buttonStyle(.themed(.danger)).disabled(model.busy != nil)
                 }
             }
-            .overlay { if model.quarantineItems.isEmpty { Text("Nothing in quarantine.").foregroundStyle(.secondary) } }
-            }
-            HStack {
-                Button("Empty Now", role: .destructive) { model.emptyQuarantine() }.disabled(model.quarantineItems.isEmpty)
-                Spacer()
+            if items.isEmpty {
+                EmptyState(icon: AppTab.quarantine.icon, title: "Nothing in quarantine.")
+            } else if boxesMode {
+                BoxesView(items: items.map { i in
+                    BoxItem(id: i.id.uuidString, title: (i.originalPath as NSString).lastPathComponent, subtitle: "", bytes: i.bytes,
+                            color: Category.system.color, path: i.storedPath, clean: nil)
+                })
+            } else {
+                List(items) { item in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((item.originalPath as NSString).lastPathComponent).fontWeight(.semibold)
+                            Text("\(item.originalPath) · \(item.date.formatted(.relative(presentation: .named)))")
+                                .font(.system(size: 11)).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        Text(formatBytes(item.bytes)).fontWeight(.semibold).monospacedDigit()
+                        // Pro: one-button reinstall from the project's lockfile.
+                        if item.ruleID == model.rules.artifactRule.id,
+                           let project = model.rules.projectOwning(artifact: item.originalPath) ?? Optional((item.originalPath as NSString).deletingLastPathComponent),
+                           let cmd = Projects.restoreCommand(project) {
+                            Button(cmd.joined(separator: " ")) { model.reinstall(project: project) }.buttonStyle(.themed(.normal, small: true))
+                                .help("Reinstall dependencies from the lockfile instead of restoring the old copy")
+                                .disabled(!License.proEnabled || model.busy != nil)
+                        }
+                        Button("Restore") { model.restore(item) }.buttonStyle(.themed(.normal, small: true))
+                            .accessibilityIdentifier("restore-\((item.originalPath as NSString).lastPathComponent)")
+                    }
+                    .padding(.vertical, 4)
+                }
+                .themedList()
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .screen()
         .onAppear { model.reloadQuarantine() }
+        .confirmationDialog("Empty quarantine now?", isPresented: $confirmEmpty) {
+            Button("Delete \(items.count) items (\(total))", role: .destructive) { model.emptyQuarantine() }
+        } message: {
+            Text("They are deleted permanently. This cannot be undone.")
+        }
     }
 }
 
@@ -392,18 +412,18 @@ struct QuarantineView: View {
 struct IconLoader: View {
     var size: CGFloat = 44
     @State private var spin = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.22)
-                .fill(LinearGradient(colors: [Color(red: 0.20, green: 0.47, blue: 0.95), Color(red: 0.09, green: 0.22, blue: 0.55)],
-                                     startPoint: .top, endPoint: .bottom))
+                .fill(Theme.loader)
             Circle().stroke(.white.opacity(0.95), lineWidth: size * 0.075).frame(width: size * 0.6, height: size * 0.6)
             Wedge().fill(.white).frame(width: size * 0.6, height: size * 0.6)
                 .rotationEffect(.degrees(spin ? 360 : 0))
         }
         .frame(width: size, height: size)
-        .onAppear { withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true } }
+        .onAppear { if !reduceMotion { withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true } } }
     }
 }
 
@@ -430,9 +450,10 @@ struct BoxItem: Identifiable {
 }
 
 /// Treemap-style boxes for any list of sized items (Projects, Developer, Mobile, Quarantine), same
-/// squarified layout as the main map. Click reveals in Finder; right-click offers Clean.
+/// squarified layout as the main map. Click opens the clean sheet, or reveals in Finder when there is nothing to clean.
 struct BoxesView: View {
     let items: [BoxItem]
+    @State private var hovered: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -445,25 +466,31 @@ struct BoxesView: View {
                 }
             }
         }
-        .overlay { if items.allSatisfy({ $0.bytes == 0 }) { Text("Nothing to show.").foregroundStyle(.secondary) } }
+        .overlay { if items.allSatisfy({ $0.bytes == 0 }) { Text("Nothing to show.").foregroundStyle(Theme.text2) } }
     }
 
     func tile(_ item: BoxItem, _ r: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
-                .fill(LinearGradient(colors: [item.color.opacity(0.95), item.color.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(item.color)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hovered == item.id ? Theme.outlineHover : Theme.preview, lineWidth: hovered == item.id ? 2 : 1))
             if r.width > 46, r.height > 18 {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                     if r.height > 36 { Text("\(formatBytes(item.bytes))\(item.subtitle.isEmpty ? "" : " · " + item.subtitle)").font(.system(size: 11)).opacity(0.85).lineLimit(1) }
                 }
-                .foregroundStyle(.white).padding(6)
+                .foregroundStyle(Theme.boxLabel).padding(6)
             }
         }
         .frame(width: max(r.width, 0), height: max(r.height, 0))
         .offset(x: r.minX, y: r.minY)
         .contentShape(Rectangle())
-        .onTapGesture { if let p = item.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
+        .onHover { if $0 { hovered = item.id } else if hovered == item.id { hovered = nil } }
+        .onTapGesture { activate(item) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(formatBytes(item.bytes))")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { activate(item) }
         .contextMenu {
             if let c = item.clean { Button("Clean…", action: c) }
             if let p = item.path { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
@@ -471,12 +498,16 @@ struct BoxesView: View {
         .help("\(item.title) · \(formatBytes(item.bytes))\(item.path.map { "\n" + ($0 as NSString).abbreviatingWithTildeInPath } ?? "")")
     }
 
+    func activate(_ item: BoxItem) {
+        if let c = item.clean { c() } else if let p = item.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+    }
+
     func merged(_ r: TreemapRect, _ sorted: [BoxItem], _ box: CGRect) -> some View {
         let total = r.merged.reduce(UInt64(0)) { $0 + sorted[$1].bytes }
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.55))
+            RoundedRectangle(cornerRadius: 6).fill(Theme.merged)
             if box.width > 46, box.height > 18 {
-                Text("\(r.merged.count) smaller · \(formatBytes(total))").font(.system(size: 11)).foregroundStyle(.white).padding(6).lineLimit(1)
+                Text("\(r.merged.count) smaller · \(formatBytes(total))").font(.system(size: 11)).foregroundStyle(Theme.boxLabel).padding(6).lineLimit(1)
             }
         }
         .frame(width: max(box.width, 0), height: max(box.height, 0))
