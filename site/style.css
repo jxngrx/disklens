@@ -41,7 +41,7 @@ main{overflow-x:clip}
 .top{position:fixed;inset:0 0 auto;z-index:50;height:96px;padding:0 var(--side);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;pointer-events:none}
 .top>*{pointer-events:auto}
 .brand{display:inline-flex;gap:10px;align-items:center;font-weight:600;font-size:1.25em;letter-spacing:-.02em;justify-self:start}
-.brand svg{color:var(--accent)}
+.brand svg{color:var(--accent)}.brand small{font-weight:500;font-size:.68em;letter-spacing:0;white-space:nowrap}
 @media(prefers-color-scheme:dark){.brand svg{color:var(--glow)}}
 .links{display:flex;padding:0 12px;border-radius:99px;background:var(--soft);transition:opacity .4s,transform .6s var(--ease),visibility .4s}
 .links a{padding:15px 16px;font-weight:500;border-radius:99px}.links a:hover{color:var(--accent)}
@@ -278,7 +278,7 @@ footer{position:relative;background:var(--card);border-radius:var(--r);padding:c
 
 @media(max-width:900px){
   .top{height:76px;grid-template-columns:1fr auto}
-  .menu{display:grid}.plain{display:none}
+  .menu{display:grid}.plain{display:none}.top .brand small{display:block;line-height:1}.top .brand{line-height:1.1}.legal{flex-wrap:wrap}
   .links{position:absolute;right:var(--side);top:76px;flex-direction:column;padding:12px;border-radius:26px;opacity:0;visibility:hidden;transform:translateY(-14px)}
   .open .links{opacity:1;visibility:visible;transform:none;box-shadow:0 20px 50px -20px var(--shadow)}
   .links a{padding:11px 22px}

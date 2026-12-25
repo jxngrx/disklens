@@ -80,4 +80,4 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-Built by [jxngrx](https://jxngrx.com) · [X](https://x.com/jxngrx) · [GitHub](https://github.com/jxngrx)
+DiskLens is a product of **DNLabs**, built by [jxngrx](https://jxngrx.com) · [X](https://x.com/jxngrx) · [GitHub](https://github.com/jxngrx)
