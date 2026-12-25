@@ -39,10 +39,7 @@ struct DiskLensApp: App {
             }
         }
         Settings {
-            TabView {
-                LicenseSettings().tabItem { Label("License", systemImage: "key") }
-                BackgroundSettings().tabItem { Label("Background", systemImage: "clock.arrow.circlepath") }
-            }
+            BackgroundSettings()
         }
         MenuBarExtra {
             MenuBarContent(status: status, model: model)
