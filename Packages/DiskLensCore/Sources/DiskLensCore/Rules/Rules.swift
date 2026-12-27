@@ -21,6 +21,10 @@ public struct Rule: Codable, Sendable, Identifiable, Hashable {
     public var preCommand: [String]?
     public var runningTools: [String]?
     public var keepNewest: Int?
+    /// Match only items with nothing modified in this many days.
+    public var minAgeDays: Int?
+    /// Delete what is inside and keep the folder itself.
+    public var emptyOnly: Bool?
     public var note: String?
 
     public var isArtifact: Bool { artifact == true }
@@ -87,6 +91,7 @@ public struct RuleSet: Sendable {
         guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) != S_IFLNK else { return nil }
         for (pattern, rule) in patterns where fnmatch(pattern, path, FNM_PATHNAME) == 0 {
             if let keep = rule.keepNewest, isAmongNewest(path, pattern: pattern, keep: keep) { return nil }
+            if let days = rule.minAgeDays, !isStale(path, days: days) { return nil }
             return RuleMatch(rule: rule, path: path)
         }
         if (st.st_mode & S_IFMT) == S_IFDIR, let project = projectOwning(artifact: path) {
@@ -120,6 +125,35 @@ public struct RuleSet: Sendable {
         func mtime(_ p: String) -> Int { var s = stat(); return lstat(p, &s) == 0 ? s.st_mtimespec.tv_sec : 0 }
         let newest = siblings.sorted { mtime($0) > mtime($1) }.prefix(keep)
         return newest.contains(path)
+    }
+
+    /// Nothing inside changed in `days`, and it is not macOS's own or a socket a running app may need.
+    func isStale(_ path: String, days: Int) -> Bool {
+        guard !(path as NSString).lastPathComponent.hasPrefix("com.apple.") else { return false }
+        let cutoff = time(nil) - days * 86_400
+        func old(_ p: String) -> Bool {
+            var s = stat()
+            let kind = lstat(p, &s) == 0 ? s.st_mode & S_IFMT : 0
+            return (kind == S_IFREG || kind == S_IFDIR || kind == S_IFLNK) && s.st_mtimespec.tv_sec < cutoff
+        }
+        guard old(path) else { return false }
+        guard let inside = FileManager.default.enumerator(atPath: path) else { return true }
+        for case let rel as String in inside where !old(path + "/" + rel) { return false }
+        return true
+    }
+
+    /// Tags folders already in the tree, for an index saved before a rule existed or before an item aged.
+    public func retag(_ store: TreeStore) {
+        for (pattern, _) in patterns {
+            var found = glob_t()
+            defer { globfree(&found) }
+            guard glob(pattern, 0, nil, &found) == 0 else { continue }
+            for i in 0..<Int(found.gl_pathc) {
+                guard let c = found.gl_pathv[i] else { continue }
+                let path = String(cString: c)
+                if let id = store.find(path: path), let m = match(path) { store.setRule(id, m.rule.id) }
+            }
+        }
     }
 
     /// Scanner hook: marks projects and tags cleanable folders as they are listed.

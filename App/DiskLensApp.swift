@@ -39,14 +39,15 @@ struct DiskLensApp: App {
             }
         }
         Settings {
-            BackgroundSettings()
+            BackgroundSettings().padding(20).frame(width: 420)
         }
         MenuBarExtra {
-            MenuBarContent(status: status, model: model)
+            MenuPanel(status: status, model: model)
         } label: {
             Label(formatBytes(status.freeBytes), systemImage: "internaldrive")
                 .labelStyle(.titleAndIcon)
         }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -85,6 +86,7 @@ struct ContentView: View {
             case .clutter: ClutterView(model: model).navigationTitle("Clutter")
             case .apps: AppsView(model: model).navigationTitle("Apps")
             case .developer: DeveloperView(model: model).navigationTitle("Developer")
+            case .system: DeveloperView(model: model, system: true).navigationTitle(AppTab.system.title)
             case .projects: ProjectsView(model: model).navigationTitle("Projects")
             case .mobile: MobilePackView(model: model).navigationTitle("Mobile")
             case .quarantine: QuarantineView(model: model).navigationTitle("Quarantine")
@@ -94,11 +96,15 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(Theme.text)
-            .background(Theme.bg)
+            .id(model.tab)
+            .transition(.opacity.combined(with: .offset(y: 10)))
+            .animation(.easeOut(duration: 0.22), value: model.tab)
+            .background(Backdrop())
+            .overlay { JobOverlay(model: model) }
             .safeAreaInset(edge: .bottom, spacing: 0) { MessageBar(model: model) }
         }
         .tint(Theme.accent)
-        .toolbarBackground(Theme.surface, for: .windowToolbar)
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .quickLookPreview($model.previewURL, in: model.previewURLs)
         .toolbar {
             ToolbarItem(placement: .navigation) {

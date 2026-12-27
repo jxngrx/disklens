@@ -60,6 +60,7 @@ final class AppsState {
         let sizes = Dictionary([(app.path, app.bytes)] + left.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         if let b = app.bundleID { NSRunningApplication.runningApplications(withBundleIdentifier: b).forEach { $0.terminate() } }
         let store = model.store
+        model.job = Job(tab: .apps, title: "Uninstalling \(app.name)…", items: paths.map { (($0 as NSString).lastPathComponent, formatBytes(sizes[$0] ?? 0)) })
         Task.detached(priority: .userInitiated) {
             try? await Task.sleep(nanoseconds: 800_000_000)
             let out = Uninstaller.remove(paths)
@@ -78,6 +79,7 @@ final class AppsState {
                     ? "Uninstalled \(app.name): \(out.removed.count) items, \(formatBytes(freed)) freed."
                     : "Removed \(out.removed.count) items. \(out.failed.count) could not be removed (permission or protected): "
                       + out.failed.prefix(2).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+                model.job?.result = (out.failed.isEmpty, self.message ?? "")
                 model.treeChanged()
             }
         }
@@ -89,16 +91,22 @@ struct AppsView: View {
     @State private var confirm = false
     var state: AppsState { model.appsState }
 
+    /// One section: the grid, or the picked app's page in its place.
     var body: some View {
-        HSplitView {
-            listPane.frame(minWidth: 360, idealWidth: 600)
-            detailPane.frame(minWidth: 300, idealWidth: 440, maxHeight: .infinity).background(Theme.surface)
+        Group {
+            if let app = state.selected {
+                appDetail(app).frame(maxWidth: 900).frame(maxWidth: .infinity)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                listPane.transition(.opacity)
+            }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: state.selected?.id)
         .task { state.load(model) }
         .accessibilityIdentifier("apps-view")
     }
 
-    // MARK: Left: grid of apps
+    // MARK: Grid of apps
 
     var filtered: [InstalledApp] {
         let q = state.search.lowercased()
@@ -128,6 +136,8 @@ struct AppsView: View {
             .padding(.horizontal, 8).padding(.vertical, 6)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.borderStrong))
+
+            if let m = state.message { Label(m, systemImage: "checkmark.circle").font(.callout).foregroundStyle(Theme.successText) }
 
             if state.apps == nil {
                 VStack(spacing: 12) {
@@ -162,6 +172,7 @@ struct AppsView: View {
                     ForEach(apps) { app in
                         AppTile(app: app, maxBytes: maxBytes, selected: state.selected?.id == app.id)
                             .onTapGesture { state.select(app, model: model) }
+                            .accessibilityAction { state.select(app, model: model) }
                             .accessibilityIdentifier("app-\(app.name)")
                     }
                 }
@@ -169,21 +180,7 @@ struct AppsView: View {
         }
     }
 
-    // MARK: Right: disk card or selected app
-
-    @ViewBuilder var detailPane: some View {
-        if let app = state.selected {
-            appDetail(app)
-        } else {
-            VStack(alignment: .leading, spacing: 16) {
-                DiskCard()
-                if let m = state.message { Label(m, systemImage: "checkmark.circle").font(.callout).foregroundStyle(Theme.successText) }
-                Spacer()
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity)
-        }
-    }
+    // MARK: Selected app
 
     func appDetail(_ app: InstalledApp) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -198,7 +195,8 @@ struct AppsView: View {
                 }
                 Spacer()
                 Text(formatBytes(app.bytes)).font(.system(size: 15, weight: .bold)).monospacedDigit()
-                Button("Close") { state.selected = nil; state.message = nil }.buttonStyle(.themed(.ghost, small: true)).disabled(state.working)
+                Button { state.selected = nil; state.message = nil } label: { Label("All Apps", systemImage: "chevron.left") }
+                    .buttonStyle(.themed(.normal, small: true)).disabled(state.working)
             }
             Divider()
             if let left = state.leftovers {
@@ -297,55 +295,5 @@ struct AppTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(app.name), \(formatBytes(app.bytes))")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// Startup volume summary: how full it is, free and purgeable space.
-struct DiskCard: View {
-    @State private var info: (name: String, total: Int, avail: Int, important: Int)?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let i = info {
-                let used = Double(i.total - i.avail) / Double(max(i.total, 1))
-                HStack(spacing: 14) {
-                    Image(systemName: "internaldrive").font(.system(size: 32, weight: .light)).foregroundStyle(Theme.accentText)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(i.name).font(.system(size: 16, weight: .bold))
-                        Text("\(Int(used * 100))% full · \(formatBytes(UInt64(i.total)))").font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.text2)
-                    }
-                }
-                GeometryReader { g in
-                    RoundedRectangle(cornerRadius: 6).fill(Theme.raised)
-                        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 6).fill(Theme.bar).frame(width: g.size.width * used) }
-                }
-                .frame(height: 12)
-                .accessibilityHidden(true)
-                HStack(spacing: 12) {
-                    stat("Available", i.avail)
-                    stat("Purgeable", max(0, i.important - i.avail))
-                }
-            }
-            Text("Select an app to see everything it leaves on your Mac.").font(.system(size: 12)).foregroundStyle(Theme.text2)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(Theme.bg)
-        .onAppear {
-            let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeNameKey, .volumeTotalCapacityKey,
-                .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
-            if let v { info = (v.volumeName ?? "Macintosh HD", v.volumeTotalCapacity ?? 0, v.volumeAvailableCapacity ?? 0,
-                               Int(v.volumeAvailableCapacityForImportantUsage ?? 0)) }
-        }
-    }
-
-    func stat(_ label: String, _ bytes: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.text2)
-            Text(formatBytes(UInt64(bytes))).font(.system(size: 16, weight: .bold)).monospacedDigit()
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(radius: 8)
     }
 }

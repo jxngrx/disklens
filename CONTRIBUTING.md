@@ -46,7 +46,7 @@ open DiskLens.xcodeproj
 
 ## Add a cleanup rule
 
-<img src="docs/images/clean.png" width="560" alt="The confirmation sheet, showing the folder, its label and the rule's note">
+<img src="docs/images/clean.webp" width="560" alt="The confirmation sheet, showing the folder, its label and the rule's note">
 
 A rule decides what people see on this sheet: the name, the label and the note.
 

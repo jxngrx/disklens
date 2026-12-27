@@ -161,6 +161,14 @@ public final class Cleaner: Sendable {
             // Permanent delete by request: no quarantine step. The rule re-check above is the only guard.
             let fm = FileManager.default
             if !fm.fileExists(atPath: item.path) { return CleanResult(item: item, removed: true) } // already gone
+            if item.rule.emptyOnly == true {
+                do {
+                    for child in try fm.contentsOfDirectory(atPath: item.path) { try fm.removeItem(atPath: item.path + "/" + child) }
+                    return CleanResult(item: item)
+                } catch {
+                    return CleanResult(item: item, error: .commandFailed(error.localizedDescription))
+                }
+            }
             do {
                 try fm.removeItem(atPath: item.path)
                 return CleanResult(item: item, removed: true)

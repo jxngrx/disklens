@@ -29,11 +29,11 @@ final class ClutterState {
     var shown: [ClutterGroup]? { groups[kind] }
     var pickedBytes: UInt64 { (shown ?? []).flatMap(\.files).filter { picked.contains($0.path) }.reduce(0) { $0 + $1.bytes } }
 
-    func load(_ model: AppModel, force: Bool = false) {
-        let kind = self.kind, home = model.home
+    func load(_ model: AppModel, force: Bool = false, kind wanted: ClutterKind? = nil) {
+        let kind = wanted ?? self.kind, home = model.home
         guard !loading.contains(kind), force || groups[kind] == nil else { return }
         loading.insert(kind)
-        picked = []
+        if kind == self.kind { picked = [] }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) + [Bundle.main.bundleIdentifier].compactMap { $0 })
         Task {
             let found = await Task.detached(priority: .userInitiated) { () -> [ClutterGroup]? in
