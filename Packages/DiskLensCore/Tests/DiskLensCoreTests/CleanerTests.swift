@@ -28,6 +28,9 @@ struct FakeHome {
             ("Projects/rn/android/app/build/out.apk", 70_000), ("Projects/rn/App.tsx", 500),
             ("NotAProject/node_modules/lib.js", 5_000), ("NotAProject/dist/x.js", 1_000),
             ("Documents/thesis.docx", 30_000),
+            (".Trash/old/a.bin", 100), (".Trash/loose.txt", 100),
+            ("Library/Containers/com.x.app/Data/Library/Caches/blob/a", 100), ("Library/Containers/com.x.app/Data/Documents/keep", 100),
+            ("Library/Application Support/Slack/Cache/a", 100), ("Library/Application Support/Slack/storage/keep", 100),
         ]
         for (rel, size) in files { try Fixtures.writeFile(h.appendingPathComponent(rel), bytes: size) }
         for (i, v) in ["16.0", "17.0", "17.5", "18.0"].enumerated() {
@@ -38,6 +41,12 @@ struct FakeHome {
         try FileManager.default.createSymbolicLink(atPath: h.path + "/Library/Developer/Xcode/DerivedData/link-to-docs",
                                                    withDestinationPath: h.path + "/Documents")
         try FileManager.default.createDirectory(atPath: root.path + "/tmp/metro-cache-1", withIntermediateDirectories: true)
+        // Temporary files: only the one with nothing new inside is old enough.
+        for name in ["stale", "half", "com.apple.thing"] {
+            try Fixtures.writeFile(root.appendingPathComponent("tmp/\(name)/a"), bytes: 10)
+        }
+        let past = [timeval(tv_sec: 1_700_000_000, tv_usec: 0), timeval(tv_sec: 1_700_000_000, tv_usec: 0)]
+        for rel in ["stale/a", "stale", "half", "com.apple.thing/a", "com.apple.thing"] { utimes(root.path + "/tmp/" + rel, past) }
         rules = try RuleSet(home: root.appendingPathComponent("home").path, tmpDir: root.path + "/tmp/", androidHome: root.path + "/android")
     }
 
@@ -80,6 +89,19 @@ func treeDigest(_ path: String) -> [String: String] {
         #expect(f.rules.match(f.p("Library/Developer/Xcode/iOS DeviceSupport/18.0")) == nil)
     }
 
+    @Test func systemJunkRules() throws {
+        let f = try FakeHome()
+        defer { Fixtures.remove(f.root) }
+        #expect(f.rules.match(f.tmp + "/stale")?.rule.name == "Temporary files")
+        for name in ["half", "com.apple.thing", "metro-nothing"] { #expect(f.rules.match(f.tmp + "/" + name) == nil) }
+        #expect(f.rules.match(f.p(".Trash"))?.rule.safety == .caution)
+        // Emptying the Trash keeps the Trash.
+        let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")), runner: CommandRunner(dryRun: false))
+        let results = cleaner.execute(try cleaner.plan([(f.p(".Trash"), 1)]))
+        #expect(results.allSatisfy { $0.error == nil && !$0.removed })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.p(".Trash")).isEmpty)
+    }
+
     /// Phase 4 check: nothing outside a rule's paths can ever be selected for cleaning.
     @Test func nothingOutsideRulesIsCleanable() throws {
         let f = try FakeHome()
@@ -88,7 +110,9 @@ func treeDigest(_ path: String) -> [String: String] {
             "Library/Developer/Xcode/DerivedData/", "Library/Developer/Xcode/Archives/", "Library/Developer/Xcode/iOS DeviceSupport/",
         ].map(f.p)
         let allowedExact = Set([".npm", ".gradle/caches", "Library/Caches/CocoaPods", "Projects/web/node_modules", "Projects/web/dist",
-                                "Projects/web/node_modules/react/node_modules", "Projects/rn/ios/Pods", "Projects/rn/android/app/build"].map(f.p))
+                                "Projects/web/node_modules/react/node_modules", "Projects/rn/ios/Pods", "Projects/rn/android/app/build",
+                                ".Trash", "Library/Containers/com.x.app/Data/Library/Caches/blob",
+                                "Library/Application Support/Slack/Cache"].map(f.p) + [f.tmp + "/stale"])
         var matched: [String] = []
         let e = FileManager.default.enumerator(atPath: f.root.path)!
         for case let rel as String in e {
@@ -102,7 +126,9 @@ func treeDigest(_ path: String) -> [String: String] {
         // Explicit negatives: source files, project roots, the home, non-project node_modules, symlinks, parents.
         for rel in ["Projects/web/src/index.js", "Projects/web/src", "Projects/web", "Projects/web/package.json", "Documents",
                     "Documents/thesis.docx", "NotAProject/node_modules", "NotAProject/dist", "Library/Developer/Xcode/DerivedData",
-                    "Library/Developer/Xcode/DerivedData/link-to-docs", "Library", ""] {
+                    "Library/Developer/Xcode/DerivedData/link-to-docs", "Library", "", ".Trash/loose.txt",
+                    "Library/Containers/com.x.app/Data/Documents", "Library/Application Support/Slack",
+                    "Library/Application Support/Slack/storage"] {
             #expect(f.rules.match(f.p(rel)) == nil, "\(rel) must not be cleanable")
         }
         #expect(f.rules.match("/") == nil)

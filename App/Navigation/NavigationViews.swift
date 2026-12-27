@@ -32,26 +32,17 @@ struct BreadcrumbBar: View {
 struct SidebarList: View {
     @Bindable var model: AppModel
 
+    private static let groups: [(String, [AppTab])] = [
+        ("", [.overview]),
+        ("Clean", [.system, .developer, .projects, .mobile]),
+        ("Review", [.files, .clutter, .apps]),
+        ("This Mac", [.activity, .growth, .quarantine]),
+    ]
+
     var body: some View {
         List {
-            Section {
-                ForEach(AppTab.allCases) { t in
-                    let on = model.tab == t
-                    Button { model.tab = t; if t == .quarantine { model.reloadQuarantine() } } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: t.icon).frame(width: 18).foregroundStyle(on ? Theme.accentText : Theme.text2)
-                            Text(t.title).fontWeight(on ? .semibold : .medium).foregroundStyle(on ? Theme.accentText : Theme.text)
-                            Spacer()
-                            if t == .quarantine, !model.quarantineItems.isEmpty { CountPill(count: model.quarantineItems.count) }
-                        }
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .listRowBackground(highlight(on ? Theme.accentTint : .clear))
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier("tab-\(t.rawValue)")
-                }
+            ForEach(Self.groups, id: \.0) { title, tabs in
+                Section(title) { ForEach(tabs.filter { $0 != .mobile || model.tab == .mobile || model.mobileItems?.isEmpty == false }) { tabRow($0) } }
             }
             if model.tab == .files {
                 Section("Folders") {
@@ -61,8 +52,29 @@ struct SidebarList: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .background(Theme.raised)
+        .background(Backdrop())
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.tab)
         .onAppear { model.reloadQuarantine() }
+    }
+
+    func tabRow(_ t: AppTab) -> some View {
+        let on = model.tab == t
+        let bytes = model.sectionBytes(t)
+        return Button { model.tab = t; if t == .quarantine { model.reloadQuarantine() } } label: {
+            HStack(spacing: 10) {
+                IconTile(tab: t)
+                Text(t.title).fontWeight(on ? .semibold : .medium).foregroundStyle(Theme.text)
+                Spacer()
+                if t == .quarantine, !model.quarantineItems.isEmpty { CountPill(count: model.quarantineItems.count) }
+                if bytes > 0 { Text(formatBytes(bytes)).font(.system(size: 11)).monospacedDigit().foregroundStyle(Theme.text2) }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(highlight(on ? Theme.accentTint : .clear))
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("tab-\(t.rawValue)")
     }
 
     func highlight(_ c: Color) -> some View { RoundedRectangle(cornerRadius: 6).fill(c).padding(.horizontal, 10) }

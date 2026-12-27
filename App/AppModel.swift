@@ -16,14 +16,25 @@ struct Box: Identifiable {
     var rule: Rule?
 }
 
+/// One delete or quit, for the animation over the window. `result` is set when it ends.
+struct Job {
+    let id = UUID()
+    var tab: AppTab
+    var title: String
+    var items: [(name: String, size: String)] = []
+    let started = Date()
+    var result: (ok: Bool, text: String)?
+}
+
 /// Main-window sections; everything except Files replaces the treemap instead of opening a popup.
 enum AppTab: String, CaseIterable, Identifiable {
-    case overview, files, apps, developer, projects, mobile, clutter, quarantine, growth, activity
+    case overview, system, files, apps, developer, projects, mobile, clutter, quarantine, growth, activity
     var id: String { rawValue }
-    var title: String { self == .activity ? "Memory & CPU" : rawValue.capitalized }
+    var title: String { self == .activity ? "Memory & CPU" : self == .system ? "System Junk" : rawValue.capitalized }
     var icon: String {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
+        case .system: "sparkles"
         case .clutter: "tray.full"
         case .apps: "square.grid.3x3"
         case .files: "square.grid.2x2"
@@ -111,13 +122,26 @@ final class AppModel {
     var tab: AppTab = UserDefaults.standard.string(forKey: "scanRoot") == nil ? .overview : .files
     let appsState = AppsState()
     let clutter = ClutterState()
+    let smart = SmartScan()
+    var job: Job?
+    var lastFreed: UInt64?
     private(set) var devIndex: DevIndex?
     private(set) var devLoading = false
     var quarantineItems: [QuarantineItem] = []
+    /// Emulators, simulator runtimes and NDKs. The Mobile tab only shows when there are some.
+    var mobileItems: [MobileItem]?
+
+    func loadMobile() async {
+        let (store, rules) = (self.store, self.rules)
+        mobileItems = await Task.detached(priority: .utility) {
+            MobilePack(projectPaths: Projects.collect(store: store, rules: rules).map(\.path)).items()
+        }.value
+    }
 
     private var seenVersion: UInt64 = .max
     private var order: [NodeID: Int] = [:]
     private var timer: Timer?
+    private var started = false
 
     /// Launch arguments for tests and screenshots: `-rulesHome` points `~` in rules at a fixture,
     /// `-quarantineRoot` moves the quarantine, `-dryRun YES` only logs tool commands.
@@ -152,6 +176,9 @@ final class AppModel {
 
     /// `openPath` (launch argument `-openPath`) drills into that folder once it has been listed.
     func start(openPath: String? = nil) {
+        // A reopened window appears again; the scan is already running.
+        guard !started else { return }
+        started = true
         let index = self.index
         scanStarted = Date()
         if index.loaded != nil { scanning = false }
@@ -172,6 +199,12 @@ final class AppModel {
                 self.timer?.invalidate()
                 self.timer = nil
                 self.resync()
+                let (rules, store) = (self.rules, self.store)
+                Task.detached(priority: .utility) {
+                    rules.retag(store)
+                    await MainActor.run { self.refreshDevIndex() }
+                }
+                Task { await self.loadMobile() }
                 if let p = openPath, let id = self.store.find(path: p) { self.jump(to: id) }
                 self.refresh(force: true)
                 // Screenshot helper: `-hoverName <child name>` shows that box's tooltip.
@@ -570,11 +603,26 @@ final class AppModel {
         cleanPlan = plan
     }
 
+    /// Developer tool groups, or the system's own junk (caches, logs, temp files, Trash).
+    func junk(system: Bool) -> [DeveloperGroup] { (devIndex?.tools ?? []).filter { ($0.rule.ecosystem == "system") == system } }
+
+    /// What "Clean Safe Items" offers, from the index. Cheap enough to read while drawing.
+    var safeNodes: [NodeInfo] { (devIndex?.tools ?? []).filter { $0.rule.safety == .safe }.flatMap(\.nodes) }
+
+    /// Opens the confirm sheet for the safe items. The rule is matched again from disk first:
+    /// the tree's `ruleID` is not trusted.
+    func requestCleanSafe() {
+        requestClean(safeNodes.filter { rules.match(store.path(of: $0.id))?.rule.safety == .safe })
+    }
+
     /// Runs the plan off the main thread, then brings the tree in line with what is really on disk.
     func performClean() {
         guard let plan = cleanPlan, busy == nil else { return }
         cleanPlan = nil
         cleanMessage = nil
+        lastFreed = nil
+        job = Job(tab: [.system, .projects, .files, .mobile].contains(tab) ? tab : .developer, title: tab == .projects ? "Cleaning builds…" : "Cleaning junk…",
+                  items: plan.map { (($0.path as NSString).lastPathComponent, formatBytes($0.bytes)) })
         busy = "Cleaning \(plan.count == 1 ? (plan[0].path as NSString).lastPathComponent : "\(plan.count) items")…"
         cleanTask = Task {
             let (cleaner, store, scanner) = (self.cleaner, self.store, self.scanner)
@@ -595,8 +643,12 @@ final class AppModel {
             }.value
             let failed = results.compactMap { r in r.error.map { "\((r.item.path as NSString).lastPathComponent): \($0.message)" } }
             busy = nil
+            lastFreed = freed
+            // Fixture and dry runs stay out of the real history.
+            if !cleaner.runner.dryRun, store.rootPath == "/" { CleanLog.add(results, freed: freed) }
             cleanMessage = "Cleaned \(formatBytes(freed))." + (failed.isEmpty ? "" : " Failed: " + failed.joined(separator: "; "))
             if cleaner.runner.dryRun { cleanMessage? += " (dry run, nothing deleted)" }
+            job?.result = (failed.isEmpty, cleanMessage ?? "")
             treeChanged()
         }
     }
@@ -606,11 +658,13 @@ final class AppModel {
     func runTool(_ cmd: [String], in dir: String? = nil) async -> Bool {
         guard busy == nil else { return false }
         busy = "Running \(cmd.joined(separator: " "))…"
+        job = Job(tab: tab, title: tab == .mobile ? "Removing…" : "Running task…", items: [(cmd.joined(separator: " "), "")])
         let runner = cleaner.runner
         let r = await Task.detached(priority: .userInitiated) { runner.run(cmd, in: dir) }.value
         busy = nil
         let line = cmd.joined(separator: " ") + (dir.map { " in " + ($0 as NSString).lastPathComponent } ?? "")
         cleanMessage = r.ok ? "Ran \(line)" + (runner.dryRun ? " (dry run)" : "") : "Failed: \(line). \(r.output.suffix(160))"
+        job?.result = (r.ok, cleanMessage ?? "")
         return r.ok && !runner.dryRun
     }
 
@@ -620,6 +674,7 @@ final class AppModel {
         guard !cleaner.runner.dryRun else { cleanMessage = "Dry run: “\(g.name)” was not quit."; return }
         cleanMessage = nil
         busy = "Quitting \(g.name)…"
+        job = Job(tab: .activity, title: "Freeing memory…", items: [(g.name, "")])
         Task {
             // Normal quit goes to the app itself, so it can ask about unsaved work and close its own helpers.
             let apps = force ? [] : Processes.alive(g.quittable).compactMap { NSRunningApplication(processIdentifier: $0.pid) }.filter { $0.bundleURL?.path == g.path }
@@ -632,6 +687,7 @@ final class AppModel {
             busy = nil
             cleanMessage = left.isEmpty ? "Quit \(g.name)."
                 : "“\(g.name)” is still running. It may be asking about unsaved work\(force ? "." : "; use Force Quit if it is stuck.")"
+            job?.result = (left.isEmpty, cleanMessage ?? "")
         }
     }
 
@@ -683,11 +739,13 @@ final class AppModel {
     func emptyQuarantine() {
         guard busy == nil else { return }
         busy = "Emptying quarantine…"
+        job = Job(tab: .quarantine, title: "Emptying quarantine…")
         let q = cleaner.quarantine
         Task {
             await Task.detached(priority: .userInitiated) { _ = q.purge(everything: true) }.value
             busy = nil
             reloadQuarantine()
+            job?.result = quarantineItems.isEmpty ? (true, "Quarantine emptied.") : (false, "\(quarantineItems.count) items could not be deleted.")
         }
     }
 
@@ -697,6 +755,7 @@ final class AppModel {
         guard !cleaner.runner.dryRun else { cleanMessage = "Dry run: \(picked.count) items were not moved."; return }
         cleanMessage = nil
         busy = "Moving \(picked.count) items to the Trash…"
+        job = Job(tab: .clutter, title: "Decluttering…", items: picked.sorted().map { (($0 as NSString).lastPathComponent, "") })
         let home = self.home
         let out = await Task.detached(priority: .userInitiated) { Clutter.trash(picked, from: groups, home: home) }.value
         for p in out.removed { if let id = store.find(path: p) { store.remove(id) } }
@@ -704,11 +763,15 @@ final class AppModel {
         cleanMessage = out.failed.isEmpty
             ? "Moved \(out.removed.count) items to the Trash. Empty it to free up to \(formatBytes(bytes))."
             : "Moved \(out.removed.count) items to the Trash. Failed: \(out.failed.count) (changed, protected or no permission)."
+        job?.result = (out.failed.isEmpty, cleanMessage ?? "")
         treeChanged()
     }
 
     func moveToTrash(_ n: NodeInfo) {
         let url = URL(fileURLWithPath: path(n))
+        job = Job(tab: .files, title: "Moving to Trash…", items: [(n.name, sizeLabel(n))])
+        defer { job?.result = (cleanMessage?.hasPrefix("Moved") == true, cleanMessage ?? "") }
+        cleanMessage = nil
         do {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             store.remove(n.id)

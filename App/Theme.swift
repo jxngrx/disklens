@@ -103,7 +103,7 @@ extension ButtonStyle where Self == ThemedButton {
 extension View {
     /// Rounded surface with a hairline border.
     func card(_ fill: Color = Theme.surface, radius: CGFloat = 10) -> some View {
-        background(fill, in: RoundedRectangle(cornerRadius: radius))
+        background(fill.opacity(0.75), in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border))
     }
 
@@ -177,4 +177,116 @@ struct WarningLabel: View {
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warningText)
     }
+}
+
+/// Soft violet (or porcelain pink) glow behind the whole window.
+struct Backdrop: View {
+    var body: some View {
+        ZStack {
+            Theme.bg
+            RadialGradient(colors: [Theme.dyn(0xE05288, 0x7C3AED, 0.20, 0.34), .clear], center: .top, startRadius: 0, endRadius: 620)
+            RadialGradient(colors: [Theme.dyn(0xF59E0B, 0x2563EB, 0.10, 0.20), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 560)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+extension AppTab {
+    /// Each section has its own two colours, used by its sidebar tile, overview row and scan card.
+    var tint: [Color] {
+        let hex: (UInt32, UInt32) = switch self {
+        case .overview: (0xE05288, 0x7C3AED)
+        case .system: (0x22D3EE, 0x0E7490)
+        case .developer: (0x34D399, 0x0F766E)
+        case .projects: (0x38BDF8, 0x1D4ED8)
+        case .mobile: (0xA78BFA, 0x5B21B6)
+        case .files: (0x818CF8, 0x3730A3)
+        case .clutter: (0xFBBF24, 0xC2410C)
+        case .apps: (0xF472B6, 0xBE185D)
+        case .activity: (0xFB7185, 0xB91C1C)
+        case .growth: (0x2DD4BF, 0x0369A1)
+        case .quarantine: (0x94A3B8, 0x475569)
+        }
+        return [Theme.dyn(hex.0, hex.0), Theme.dyn(hex.1, hex.1)]
+    }
+    var gradient: LinearGradient { LinearGradient(colors: tint, startPoint: .topLeading, endPoint: .bottomTrailing) }
+}
+
+struct IconTile: View {
+    let tab: AppTab
+    var size: CGFloat = 22
+    var body: some View {
+        Image(systemName: tab.icon).font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(tab.gradient, in: RoundedRectangle(cornerRadius: size * 0.28))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Glossy floating badge: the artwork of the scan and clean stages.
+struct Orb: View {
+    let tab: AppTab
+    var size: CGFloat = 110
+    var active = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion || !active)) { context in
+            let t = reduceMotion || !active ? 0 : context.date.timeIntervalSinceReferenceDate
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.36, style: .continuous).fill(tab.gradient)
+                Ellipse().fill(LinearGradient(colors: [.white.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(width: size * 0.74, height: size * 0.4).offset(y: -size * 0.23)
+                Image(systemName: tab.icon).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
+            .shadow(color: tab.tint[0].opacity(0.55), radius: size * (0.2 + 0.05 * sin(t * 3)))
+            .rotation3DEffect(.degrees(12 * sin(t * 1.3)), axis: (x: 0.2, y: 1, z: 0))
+            .offset(y: 5 * sin(t * 2))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Round button at the bottom of a running stage, with a spinning ring.
+struct RingButton: View {
+    let title: String
+    let progress: Double
+    let action: () -> Void
+    @State private var spin = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(AppTab.overview.gradient, in: Circle())
+                .overlay {
+                    Circle().trim(from: 0, to: max(0.08, min(progress, 1)))
+                        .stroke(Theme.text.opacity(0.8), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(spin ? 270 : -90))
+                        .padding(-6)
+                }
+                .shadow(color: AppTab.overview.tint[0].opacity(0.6), radius: 18)
+        }
+        .buttonStyle(.plain)
+        .padding(10)
+        .onAppear { if !reduceMotion { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { spin = true } } }
+    }
+}
+
+/// Fades and lifts a view in, a little later for each `index`.
+private struct Entrance: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).offset(y: shown || reduceMotion ? 0 : 14)
+            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.82).delay(Double(index) * 0.05)) { shown = true } }
+    }
+}
+
+extension View {
+    func entrance(_ index: Int) -> some View { modifier(Entrance(index: index)) }
 }

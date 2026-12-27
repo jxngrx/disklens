@@ -97,7 +97,6 @@ struct ProjectsView: View {
     @State private var lastWorked: [String: Date] = [:]
     @State private var staleOnly = true
     @State private var selection = Set<String>()
-    @AppStorage("boxesMode") private var boxesMode = true
 
     /// Read from the shared index, so cleaned items leave this list at once.
     var projects: [ProjectInfo] { model.devIndex?.projects ?? [] }
@@ -114,7 +113,6 @@ struct ProjectsView: View {
             ScreenHeader(title: "Projects", subtitle: "\(shown.count) projects · \(formatBytes(shown.reduce(0) { $0 + $1.reclaimable })) reclaimable") {
                 Toggle("Untouched for 30+ days", isOn: $staleOnly).toggleStyle(.checkbox)
                     .accessibilityIdentifier("stale-filter")
-                ViewModePicker()
             }
             if model.devIndex == nil || (shown.isEmpty && projects.contains { lastWorked[$0.path] == nil }) {
                 VStack(spacing: 12) { IconLoader(size: 56); Text("Checking your projects…").foregroundStyle(Theme.text2) }
@@ -122,36 +120,18 @@ struct ProjectsView: View {
             } else if shown.isEmpty {
                 EmptyState(icon: "folder", title: "No reclaimable projects",
                            detail: staleOnly && !projects.isEmpty ? "Everything here was touched in the last 30 days." : "All detected projects are clean.")
-            } else if boxesMode {
-                BoxesView(items: shown.map { p in
-                    BoxItem(id: p.path, title: p.name, subtitle: "", bytes: p.reclaimable, color: Category.folder.color, path: p.path,
-                            clean: { model.requestClean(p.artifacts.map { model.store.node($0.id) }) })
-                })
             } else {
-                Table(shown, selection: $selection) {
-                    TableColumn("Project") { p in
-                        VStack(alignment: .leading) {
-                            Text(p.name).fontWeight(.semibold)
-                            Text(p.artifacts.map { String($0.path.dropFirst(p.path.count + 1)) }.sorted().joined(separator: ", "))
-                                .font(.system(size: 11)).foregroundStyle(Theme.text2)
-                        }
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, p in card(p).entrance(min(i, 8)) }
                     }
-                    TableColumn("Reclaimable") { p in Text(formatBytes(p.reclaimable)).fontWeight(.semibold).monospacedDigit() }.width(100)
-                    TableColumn("Last worked on") { p in
-                        Text(lastWorked[p.path].map { $0 == .distantPast ? "unknown" : $0.formatted(.relative(presentation: .named)) } ?? "…")
-                            .foregroundStyle(Theme.text2)
-                    }.width(130)
                 }
-                .alternatingRowBackgrounds(.disabled)
-                .themedList()
                 HStack {
                     Text("Selected: \(formatBytes(picked.reduce(0) { $0 + $1.reclaimable }))").monospacedDigit().foregroundStyle(Theme.text2)
                     Spacer()
-                    Button("Clean Selected…") {
-                        model.requestClean(picked.flatMap(\.artifacts).map { model.store.node($0.id) })
-                    }
-                    .buttonStyle(.themed(.primary))
-                    .disabled(picked.isEmpty)
+                    Button("Clean Selected…") { clean(picked.flatMap(\.artifacts)) }
+                        .buttonStyle(.themed(.primary))
+                        .disabled(picked.isEmpty)
                 }
             }
         }
@@ -163,6 +143,55 @@ struct ProjectsView: View {
             }
         }
         .onAppear { model.refreshDevIndex() }
+    }
+
+    private func clean(_ artifacts: [ProjectArtifact]) { model.requestClean(artifacts.map { model.store.node($0.id) }) }
+
+    private func reveal(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+
+    /// One project: where it is, and every folder that would be deleted, each removable on its own.
+    private func card(_ p: ProjectInfo) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Toggle("Select \(p.name)", isOn: Binding(get: { selection.contains(p.path) },
+                                                        set: { if $0 { selection.insert(p.path) } else { selection.remove(p.path) } }))
+                    .toggleStyle(.checkbox).labelsHidden()
+                Image(nsImage: NSWorkspace.shared.icon(forFile: p.path)).resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Button { reveal(p.path) } label: {
+                        Text((p.path as NSString).abbreviatingWithTildeInPath).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Theme.text2).help("Show in Finder")
+                    if let d = lastWorked[p.path], d != .distantPast {
+                        Text("Last worked on \(d.formatted(.relative(presentation: .named)))").font(.system(size: 11)).foregroundStyle(Theme.text2)
+                    }
+                }
+                Spacer()
+                Text(formatBytes(p.reclaimable)).font(.system(size: 15, weight: .bold)).monospacedDigit()
+                Button("Delete All…") { clean(p.artifacts) }.buttonStyle(.themed(.normal, small: true))
+            }
+            Divider()
+            Text("Will be deleted").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.text2)
+            ForEach(p.artifacts.sorted { $0.bytes > $1.bytes }) { a in
+                let folder = String(a.path.dropFirst(p.path.count + 1))
+                HStack(spacing: 8) {
+                    Image(systemName: "folder.fill").foregroundStyle(AppTab.projects.tint[0]).accessibilityHidden(true)
+                    Text(folder).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle).help(a.path)
+                    if let rule = model.rules.rule(id: model.store.node(a.id).ruleID) { SafetyBadge(safety: rule.safety) }
+                    Spacer()
+                    Text(formatBytes(a.bytes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.text2)
+                    Button { reveal(a.path) } label: { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.themed(.ghost, small: true)).help("Show in Finder").accessibilityLabel("Show \(folder) in Finder")
+                    Button { clean([a]) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.themed(.ghost, small: true)).help("Delete just this one").accessibilityLabel("Delete \(folder)")
+                }
+            }
+        }
+        .padding(14)
+        .card(radius: 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-\(p.name)")
     }
 }
 
@@ -177,6 +206,8 @@ struct DeveloperGroup: Identifiable, Sendable {
 
 struct DeveloperView: View {
     @Bindable var model: AppModel
+    /// The System Junk tab: the same list, for caches, logs, temp files and Trash.
+    var system = false
     @State private var expanded = Set<String>()
     @AppStorage("boxesMode") private var boxesMode = true
 
@@ -194,8 +225,8 @@ struct DeveloperView: View {
         return projects + tools
     }
 
-    var toolGroups: [DeveloperGroup] { model.devIndex?.tools ?? [] }
-    var projectGroups: [ProjectInfo] { model.devIndex?.projects ?? [] }
+    var toolGroups: [DeveloperGroup] { model.junk(system: system) }
+    var projectGroups: [ProjectInfo] { system ? [] : model.devIndex?.projects ?? [] }
 
     var grandTotal: UInt64 {
         toolGroups.reduce(0) { $0 + $1.total } + projectGroups.reduce(0) { $0 + $1.reclaimable }
@@ -204,9 +235,17 @@ struct DeveloperView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             let itemCount = toolGroups.reduce(0) { $0 + $1.nodes.count } + projectGroups.reduce(0) { $0 + $1.artifacts.count }
-            ScreenHeader(title: "Developer", subtitle: "\(itemCount) items · \(projectGroups.count) projects · \(toolGroups.count) tools") {
+            ScreenHeader(title: system ? AppTab.system.title : "Developer",
+                         subtitle: system ? "Caches, logs, temporary files and Trash · \(itemCount) items"
+                             : "\(itemCount) items · \(projectGroups.count) projects · \(toolGroups.count) tools") {
                 ViewModePicker()
                 HeroNumber(value: formatBytes(grandTotal), label: "reclaimable")
+                if system {
+                    // Trash is Caution and stays out; it has its own row.
+                    let junk = toolGroups.filter { $0.rule.safety != .caution }.flatMap(\.nodes)
+                    Button("Clean All…") { model.requestClean(junk) }.buttonStyle(.themed(.primary))
+                        .disabled(junk.isEmpty || model.busy != nil)
+                }
             }
             if model.devIndex == nil {
                 VStack(spacing: 12) {
@@ -216,7 +255,7 @@ struct DeveloperView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("developer-loading")
             } else if toolGroups.isEmpty, projectGroups.isEmpty {
-                EmptyState(icon: "hammer", title: "No developer caches found",
+                EmptyState(icon: system ? "sparkles" : "hammer", title: system ? "No system junk found" : "No developer caches found",
                            detail: model.scanning ? "The scan is still running." : "Your build and package caches are clean.")
             } else if boxesMode {
                 BoxesView(items: boxItems)
@@ -227,7 +266,7 @@ struct DeveloperView: View {
                             treeRows(PathNode.build(projectGroups.map { ($0.path, $0, nil) }), scope: "proj")
                         }
                     }
-                    Section("Tools & caches") {
+                    Section(system ? "System" : "Tools & caches") {
                         ForEach(toolGroups) { g in toolRow(g) }
                     }
                 }
