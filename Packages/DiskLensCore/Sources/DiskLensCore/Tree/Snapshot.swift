@@ -4,7 +4,7 @@ import Foundation
 /// Detached nodes are dropped (compaction). Read through a memory-mapped `Data`.
 public enum Snapshot {
     static let magic: UInt32 = 0x4E53_4C44 // "DLSN"
-    static let version: UInt32 = 1
+    static let version: UInt32 = 2 // 2: event id is what the tree matches, not when it was saved
     // parent i32, kind u8, state u8, ruleID u16, project u8, pad 3, ownBytes u64, totalBytes u64,
     // ownFiles u32, fileCount u32, modified i64, nameOffset u32, nameLength u32
     static let recordSize = 4 + 1 + 1 + 2 + 1 + 3 + 8 + 8 + 4 + 4 + 8 + 4 + 4

@@ -87,7 +87,9 @@ xcodegen generate                       # brew install xcodegen
 - Scanning `/` allows two device ids because `/Users` and others are firmlinks into the Data
   volume. Keep `ScanOptions.startupVolume` skip paths or data is counted twice.
 - The app does **not** watch FSEvents (`index.start(watch: false)`), to avoid memory churn.
-  It updates after user actions and via the Refresh button. Only the CLI daemon stays live.
+  `LiveIndex.catchUp` replays what changed since the last sync, at launch and when the app comes to
+  the front; user actions and the Refresh button update it too. Only the CLI daemon stays live.
+- The event id saved in a snapshot is the point the tree is known to match, never just "now".
 - Changing the `Snapshot` record layout requires bumping `Snapshot.version`.
 - The treemap is one SwiftUI `Canvas`, not a view per box.
 

@@ -19,7 +19,7 @@ public struct FileChange: Sendable {
 public final class FSWatcher: @unchecked Sendable {
     let handler: @Sendable ([FileChange]) -> Void
     private var stream: FSEventStreamRef?
-    private let queue = DispatchQueue(label: "disklens.fsevents")
+    fileprivate let queue = DispatchQueue(label: "disklens.fsevents")
 
     public init(paths: [String], since: UInt64 = UInt64(kFSEventStreamEventIdSinceNow), latency: Double = 1.0,
                 handler: @escaping @Sendable ([FileChange]) -> Void) {
@@ -55,6 +55,29 @@ public final class FSWatcher: @unchecked Sendable {
     }
 
     deinit { stop() }
+
+    /// Everything that changed under `path` since an event id, then stops. Nil if the system does not answer in time.
+    static func history(_ path: String, since: UInt64, timeout: Double = 60) async -> [FileChange]? {
+        final class Box: @unchecked Sendable { var watcher: FSWatcher?; var changes: [FileChange] = [] } // only used on the watcher's queue
+        let box = Box()
+        return await withCheckedContinuation { done in
+            @Sendable func finish(_ r: [FileChange]?) {
+                guard let w = box.watcher else { return } // already answered
+                box.watcher = nil
+                w.stop()
+                done.resume(returning: r)
+            }
+            let w = FSWatcher(paths: [path], since: since, latency: 0.1) { batch in
+                box.changes += batch
+                if batch.contains(where: \.historyDone) { finish(box.changes) }
+            }
+            w.queue.async {
+                box.watcher = w
+                w.start()
+            }
+            w.queue.asyncAfter(deadline: .now() + timeout) { finish(nil) }
+        }
+    }
 
     public static var currentEventID: UInt64 { FSEventsGetCurrentEventId() }
 

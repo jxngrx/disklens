@@ -182,6 +182,37 @@ func treeDigest(_ path: String) -> [String: String] {
         #expect(runner.log == targets.map { "[dry-run] delete \($0)" })
     }
 
+    /// A tool that only the user's shell knows (nvm, fnm) is found; a missing one falls back to deleting the folder.
+    @Test func toolFromShellPathAndMissingTool() throws {
+        let f = try FakeHome()
+        defer { Fixtures.remove(f.root) }
+        let tool = f.root.appendingPathComponent("bin/disklens-fake-tool")
+        try Fixtures.writeFile(tool, bytes: 0)
+        try "#!/bin/sh\ntouch \"$1\"\n".write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let bin = tool.deletingLastPathComponent().path
+        let cleaner = Cleaner(rules: f.rules, quarantine: Quarantine(root: f.root.appendingPathComponent("q")),
+                              runner: CommandRunner(dryRun: false, shellPath: { bin }))
+        func clean(_ rel: String, _ command: [String], _ safety: Safety? = nil) throws -> CleanResult {
+            var item = try cleaner.plan([(f.p(rel), 1)])[0]
+            item.match.rule.command = command
+            if let safety { item.match.rule.safety = safety }
+            return cleaner.execute([item])[0]
+        }
+        let marker = f.root.path + "/ran"
+        let ran = try clean(".npm", ["disklens-fake-tool", marker])
+        #expect(ran.error == nil && !ran.removed)
+        #expect(FileManager.default.fileExists(atPath: marker) && FileManager.default.fileExists(atPath: f.p(".npm")))
+
+        let caution = try clean(".npm", ["disklens-no-such-tool"], .caution)
+        #expect(caution.error == .commandFailed("disklens-no-such-tool is not installed"))
+        #expect(FileManager.default.fileExists(atPath: f.p(".npm")))
+
+        let gone = try clean(".npm", ["disklens-no-such-tool"])
+        #expect(gone.error == nil && gone.removed)
+        #expect(!FileManager.default.fileExists(atPath: f.p(".npm")))
+    }
+
     @Test func commandRulesOnlyLogInDryRun() throws {
         let f = try FakeHome()
         defer { Fixtures.remove(f.root) }

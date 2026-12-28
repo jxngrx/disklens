@@ -9,30 +9,62 @@ public final class CommandRunner: @unchecked Sendable {
     public var log: [String] { lock.withLock { _log } }
 
     /// Dry run is forced when `DISKLENS_DRY_RUN=1` is set (tests, UI tests, screenshots).
-    public init(dryRun: Bool = ProcessInfo.processInfo.environment["DISKLENS_DRY_RUN"] == "1") {
+    /// `shellPath` supplies the PATH to retry with when a tool is not in the usual places.
+    public init(dryRun: Bool = ProcessInfo.processInfo.environment["DISKLENS_DRY_RUN"] == "1",
+                shellPath: @escaping @Sendable () -> String = { CommandRunner.loginShellPath }) {
         self.dryRun = dryRun
+        self.shellPath = shellPath
     }
 
+    private let shellPath: @Sendable () -> String
+
+    /// PATH from the user's own shell. nvm, fnm, asdf and similar add tools there only, so a GUI app never sees them.
+    /// Read once, on first need. Goes through a file so a background job started by the shell cannot hold a pipe open.
+    public static let loginShellPath: String = {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("disklens-path-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
+        p.arguments = ["-lic", "/usr/bin/printenv PATH > \"$DISKLENS_PATH_FILE\""]
+        p.environment = ProcessInfo.processInfo.environment.merging(["DISKLENS_PATH_FILE": file.path]) { $1 }
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        // Interactive shells ignore SIGTERM.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        p.waitUntilExit()
+        return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
+
+    /// `missing` means the tool could not be found, so nothing was run.
     @discardableResult
-    public func run(_ args: [String], in dir: String? = nil) -> (ok: Bool, output: String) {
+    public func run(_ args: [String], in dir: String? = nil) -> (ok: Bool, output: String, missing: Bool) {
         let line = (dir.map { "cd \($0) && " } ?? "") + args.joined(separator: " ")
         lock.withLock { _log.append((dryRun ? "[dry-run] " : "") + line) }
-        guard !dryRun else { return (true, "") }
+        guard !dryRun else { return (true, "", false) }
+        // GUI apps get a minimal PATH; add the usual tool locations, then the user's shell PATH if that is not enough.
+        let usual = (ProcessInfo.processInfo.environment["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin:" + NSHomeDirectory() + "/Library/Android/sdk/cmdline-tools/latest/bin"
+        var r = launch(args, in: dir, path: usual)
+        if r.status == 127 { r = launch(args, in: dir, path: shellPath() + ":" + usual) }
+        return (r.status == 0, r.output, r.status == 127)
+    }
+
+    /// `env` exits with 127 when it cannot find the tool.
+    private func launch(_ args: [String], in dir: String?, path: String) -> (status: Int32, output: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = args
         if let dir { p.currentDirectoryURL = URL(fileURLWithPath: dir) }
-        // GUI apps get a minimal PATH; add the usual tool locations.
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = (env["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin:" + NSHomeDirectory() + "/Library/Android/sdk/cmdline-tools/latest/bin"
-        p.environment = env
+        p.environment = ProcessInfo.processInfo.environment.merging(["PATH": path]) { $1 }
+        p.standardInput = FileHandle.nullDevice // a tool that asks a question must not hang the app
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
-        do { try p.run() } catch { return (false, error.localizedDescription) }
+        do { try p.run() } catch { return (-1, error.localizedDescription) }
         let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
-        return (p.terminationStatus == 0, out)
+        return (p.terminationStatus, out)
     }
 
     /// Logs a path that would have been deleted.
@@ -152,7 +184,9 @@ public final class Cleaner: Sendable {
             if let pre = item.rule.preCommand, preDone.insert(pre).inserted { runner.run(pre) }
             if let cmd = item.command {
                 let r = runner.run(cmd)
-                return CleanResult(item: item, error: r.ok ? nil : .commandFailed(r.output))
+                if !r.missing { return CleanResult(item: item, error: r.ok ? nil : .commandFailed(r.output)) }
+                // The tool is gone but its cache is still here: delete the folder itself. Never for Caution rules.
+                if item.rule.safety == .caution { return CleanResult(item: item, error: .commandFailed("\(cmd[0]) is not installed")) }
             }
             if runner.dryRun {
                 runner.logDryRunDelete(item.path)

@@ -198,7 +198,7 @@ final class AppModel {
                 self.caughtUp = true
                 self.timer?.invalidate()
                 self.timer = nil
-                self.resync()
+                self.lastResync = Date() // `index.start` has just caught up
                 let (rules, store) = (self.rules, self.store)
                 Task.detached(priority: .utility) {
                     rules.retag(store)
@@ -279,16 +279,13 @@ final class AppModel {
 
     private var lastResync = Date.distantPast
 
-    /// Picks up changes made outside the app: relists the open folder and the folders that hold cleanable items.
-    /// Single listings, not subtrees, so it is cheap; the Refresh button does the deep version.
+    /// Picks up everything changed outside the app since last time, when the app comes to the front.
     private func resync() {
         guard !scanning, !refreshing, busy == nil, Date().timeIntervalSince(lastResync) > 5 else { return refreshDevIndex() }
         lastResync = Date()
-        let (store, scanner, current) = (self.store, self.scanner, self.current)
+        let index = self.index
         Task {
-            await Task.detached(priority: .userInitiated) {
-                await scanner.rescan(Array(Set([current] + store.ruleTaggedNodes().compactMap { store.parent(of: $0.id) })))
-            }.value
+            await Task.detached(priority: .userInitiated) { await index.catchUp() }.value
             self.treeChanged()
         }
     }
@@ -406,8 +403,8 @@ final class AppModel {
 
     /// Manual refresh button: relist every folder in scope in place (sizes stay on screen, only real differences
     /// apply). Files tab: the folder you are looking at and everything below it. Other tabs: every cleanable
-    /// item and the folder holding it, so deletions and new caches show up. No FSEvents watching, so this is the
-    /// only way outside changes get picked up.
+    /// item and the folder holding it, so deletions and new caches show up. Outside changes are also picked up by
+    /// `resync` when the app comes to the front.
     func manualRefresh() {
         if tab == .apps {
             appsState.load(self, force: true)

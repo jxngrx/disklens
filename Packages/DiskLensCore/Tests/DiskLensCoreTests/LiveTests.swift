@@ -131,4 +131,26 @@ func waitUntil(_ timeout: Double, _ cond: () -> Bool) async -> Double? {
         #expect(second.store.find(path: root.path + "/brand-new/deeper") != nil)
         second.stop()
     }
+
+    /// What the app does: no watcher. A deep change made before a save must survive that save and a relaunch.
+    @Test func catchUpWithoutWatcher() async throws {
+        let root = try Fixtures.makeRoot("catchup-once")
+        defer { Fixtures.remove(root) }
+        try Fixtures.writeFile(root.appendingPathComponent("a/b/c/old.bin"), bytes: 1 << 20)
+        let url = root.appendingPathComponent(".index/index.bin")
+        let first = LiveIndex(rootPath: root.path, options: ScanOptions(), hook: nil, snapshotURL: url)
+        await first.start(watch: false)
+        try Fixtures.writeFile(root.appendingPathComponent("a/b/c/new.bin"), bytes: 5 << 20)
+        try await Task.sleep(for: .seconds(1.5))
+        try first.save() // the tree has not seen new.bin yet
+        let second = LiveIndex(rootPath: root.path, options: ScanOptions(), hook: nil, snapshotURL: url)
+        #expect(second.loaded != nil)
+        await second.start(watch: false)
+        #expect(second.store.find(path: root.path + "/a/b/c/new.bin") != nil)
+        // Again in the same run, as when the app comes to the front.
+        try FileManager.default.removeItem(at: root.appendingPathComponent("a/b"))
+        try await Task.sleep(for: .seconds(1.5))
+        await second.catchUp()
+        #expect(second.store.find(path: root.path + "/a/b") == nil)
+    }
 }

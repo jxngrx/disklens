@@ -17,6 +17,9 @@ public final class LiveIndex: @unchecked Sendable {
     private var watcher: FSWatcher?
     private var _caughtUp = false
     private var _needsFullRescan = false
+    /// The tree is known to match the disk up to this event. Saved with the index, so the next catch-up starts here.
+    private var _synced: UInt64
+    private var _catchingUp = false
     public var caughtUp: Bool { lock.withLock { _caughtUp } }
 
     public static func defaultSnapshotURL(for rootPath: String) -> URL {
@@ -34,25 +37,48 @@ public final class LiveIndex: @unchecked Sendable {
            meta.volumeUUID == FSWatcher.volumeUUID(rootPath) {
             scanner = DiskScanner(store: store, options: options, hook: hook)
             loaded = meta
+            _synced = meta.eventID
         } else {
             scanner = DiskScanner(rootPath: rootPath, options: options, hook: hook)
             loaded = nil
+            _synced = FSWatcher.currentEventID
         }
     }
 
     /// Fresh index: full scan with the watcher already running. From snapshot: replay FSEvents since it was saved.
     public func start(watch: Bool = true) async {
         if let meta = loaded {
-            if watch { startWatcher(since: meta.eventID) } else { lock.withLock { _caughtUp = true } }
+            if watch { startWatcher(since: meta.eventID) } else { await catchUp() }
             // The snapshot keeps "Restricted" from before Full Disk Access was granted; retry those folders.
             await retryRestricted()
             return
         }
         let startID = FSWatcher.currentEventID
+        lock.withLock { _synced = startID }
         if watch { startWatcher(since: startID) }
         await scanner.run()
         scanner.updateSystemOther()
         try? save()
+    }
+
+    /// Applies everything that changed on disk since the last time, without keeping a watcher running.
+    /// Only the folders that changed are listed again.
+    public func catchUp() async {
+        let since: UInt64? = lock.withLock {
+            guard watcher == nil, !_catchingUp else { return nil }
+            _catchingUp = true
+            return _synced
+        }
+        guard let since else { return }
+        let now = FSWatcher.currentEventID
+        let changes = await FSWatcher.history(store.rootPath, since: since)
+        // No sibling limit: a busy folder such as ~/Library must not turn into a rescan of all of it.
+        if let changes { await relist(foldersToRelist(changes, siblingLimit: .max)) }
+        lock.withLock {
+            if changes != nil { _synced = now }
+            _catchingUp = false
+            _caughtUp = true
+        }
     }
 
     /// Lists permission-denied folders again, e.g. after Full Disk Access was granted.
@@ -66,7 +92,9 @@ public final class LiveIndex: @unchecked Sendable {
 
     public func save() throws {
         guard store.node(.root).state == .complete else { return }
-        try Snapshot.save(store, to: snapshotURL, eventID: FSWatcher.currentEventID,
+        // Without a live watcher the tree may be behind the disk: stamping "now" would lose those changes for good.
+        let id = lock.withLock { watcher != nil && _caughtUp ? FSWatcher.currentEventID : _synced }
+        try Snapshot.save(store, to: snapshotURL, eventID: id,
                           volumeUUID: FSWatcher.volumeUUID(store.rootPath))
     }
 
@@ -105,10 +133,26 @@ public final class LiveIndex: @unchecked Sendable {
     }
 
     func handle(_ changes: [FileChange]) {
+        let ids = foldersToRelist(changes)
+        guard !ids.isEmpty else { return }
+        let done = onChange
+        Task.detached {
+            await self.relist(ids)
+            done?()
+        }
+    }
+
+    private func relist(_ ids: [NodeID]) async {
+        guard !ids.isEmpty else { return }
+        await scanner.rescan(ids)
+        scanner.updateSystemOther()
+    }
+
+    func foldersToRelist(_ changes: [FileChange], siblingLimit: Int = 8) -> [NodeID] {
         if changes.contains(where: \.historyDone) { lock.withLock { _caughtUp = true } }
         if changes.contains(where: \.idsWrapped) { lock.withLock { _needsFullRescan = true } }
         let normalized = changes.compactMap { c in normalize(c.path).map { FileChange(path: $0, flags: c.flags, id: c.id) } }
-        let (dirs, subtrees) = ChangeCoalescer.coalesce(normalized, ignore: ignore.compactMap { normalize($0) ?? $0 })
+        let (dirs, subtrees) = ChangeCoalescer.coalesce(normalized, ignore: ignore.compactMap { normalize($0) ?? $0 }, siblingLimit: siblingLimit)
         var relist = Set<NodeID>()
         for d in dirs {
             // Pending folders get scanned anyway.
@@ -121,18 +165,10 @@ public final class LiveIndex: @unchecked Sendable {
             lock.withLock { _needsFullRescan = false }
             subtreeRoots = [.root]
         }
-        guard !relist.isEmpty || !subtreeRoots.isEmpty else { return }
         if !subtreeRoots.isEmpty {
             NSLog("DiskLens: relisting subtrees %@", subtreeRoots.map { store.path(of: $0) }.joined(separator: ", "))
         }
-        let scanner = self.scanner
-        let done = onChange
-        Task.detached {
-            let all = Array(relist) + subtreeRoots.flatMap { scanner.store.directories(in: $0) }
-            await scanner.rescan(Array(Set(all)))
-            scanner.updateSystemOther()
-            done?()
-        }
+        return Array(relist.union(subtreeRoots.flatMap { store.directories(in: $0) }))
     }
 }
 
